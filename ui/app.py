@@ -43,6 +43,7 @@ def enable_windows_dpi() -> None:
     try:
         import ctypes
 
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("NTMORE.AutoAgingAnalyzer")
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except Exception:
         return
@@ -77,6 +78,53 @@ class LogAnalyzerApp(tk.Tk):
         self._build()
         self.bind("<Control-o>", lambda _event: self.open_file())
         self.bind("<Control-O>", lambda _event: self.open_file())
+        self._apply_icon()
+
+    def _apply_icon(self) -> None:
+        base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+        png = base / "ntmore.png"
+        ico = base / "ntmore.ico"
+        if png.is_file():
+            try:
+                image = tk.PhotoImage(file=str(png))
+                self.iconphoto(True, image)
+                self._icon_image = image
+            except tk.TclError:
+                pass
+        if ico.is_file():
+            try:
+                self.iconbitmap(str(ico))
+            except tk.TclError:
+                pass
+            self._set_windows_icon(ico)
+
+    def _set_windows_icon(self, ico: Path) -> None:
+        if sys.platform != "win32":
+            return
+        import ctypes
+
+        self.update_idletasks()
+        user32 = ctypes.windll.user32
+        user32.GetParent.argtypes = [ctypes.c_void_p]
+        user32.GetParent.restype = ctypes.c_void_p
+        user32.LoadImageW.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_wchar_p,
+            ctypes.c_uint,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_uint,
+        ]
+        user32.LoadImageW.restype = ctypes.c_void_p
+        user32.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_void_p]
+        user32.SendMessageW.restype = ctypes.c_void_p
+        hwnd = user32.GetParent(self.winfo_id()) or self.winfo_id()
+        big = user32.LoadImageW(None, str(ico), 1, 32, 32, 0x10)
+        small = user32.LoadImageW(None, str(ico), 1, 16, 16, 0x10)
+        if big:
+            user32.SendMessageW(hwnd, 0x80, 1, big)
+        if small:
+            user32.SendMessageW(hwnd, 0x80, 0, small)
 
     def _build(self) -> None:
         style = ttk.Style(self)
@@ -340,8 +388,29 @@ class LogAnalyzerApp(tk.Tk):
             else f"{self.range_start:%Y-%m-%d} ~ {self.range_end:%Y-%m-%d}"
         )
         tests = ", ".join(name for name, var in self.rule_vars.items() if var.get())
-        rows = [(self._file_result(item), item.path.name, str(item.path)) for item in self.files]
-        counts = {name: sum(result == name for result, _file, _path in rows) for name in ("PASS", "FAIL", "N/A")}
+        rows = []
+        fail_groups = []
+        for item in self.files:
+            result = self._file_result(item)
+            fails = self._period_fails(item)
+            names = list(dict.fromkeys(finding.name for finding in fails))
+            rows.append((result, item.path.name, str(item.path), ", ".join(names)))
+            if fails:
+                fail_groups.append(
+                    (
+                        item.path.name,
+                        str(item.path),
+                        [
+                            (
+                                finding.name,
+                                "" if finding.line_no is None else str(finding.line_no),
+                                finding.content,
+                            )
+                            for finding in fails
+                        ],
+                    )
+                )
+        counts = {name: sum(result == name for result, *_rest in rows) for name in ("PASS", "FAIL", "N/A")}
         if path.suffix.lower() == ".csv":
             with path.open("w", encoding="utf-8-sig", newline="") as handle:
                 writer = csv.writer(handle)
@@ -352,8 +421,14 @@ class LogAnalyzerApp(tk.Tk):
                 writer.writerow(["FAIL", counts["FAIL"]])
                 writer.writerow(["N/A", counts["N/A"]])
                 writer.writerow([])
-                writer.writerow(["결과", "파일", "경로"])
+                writer.writerow(["결과", "파일", "경로", "FAIL 항목"])
                 writer.writerows(rows)
+                for name, full, findings in fail_groups:
+                    writer.writerow([])
+                    writer.writerow(["파일", name])
+                    writer.writerow(["경로", full])
+                    writer.writerow(["항목", "줄", "내용"])
+                    writer.writerows(findings)
             return
         lines = [
             APP_TITLE,
@@ -361,9 +436,19 @@ class LogAnalyzerApp(tk.Tk):
             f"LOG 테스트: {tests}",
             f"PASS {counts['PASS']} · FAIL {counts['FAIL']} · N/A {counts['N/A']}",
             "",
-            "결과\t파일\t경로",
-            *(f"{result}\t{name}\t{full}" for result, name, full in rows),
+            "결과\t파일\t경로\tFAIL 항목",
+            *(f"{result}\t{name}\t{full}\t{found}" for result, name, full, found in rows),
         ]
+        for name, full, findings in fail_groups:
+            lines.extend(
+                [
+                    "",
+                    f"파일: {name}",
+                    f"경로: {full}",
+                    "항목\t줄\t내용",
+                    *(f"{item_name}\t{line}\t{content}" for item_name, line, content in findings),
+                ]
+            )
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def refresh_files(self) -> None:

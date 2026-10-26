@@ -1,3 +1,126 @@
+### 2026-10-26 GitHub Commit
+#### 본 툴을 개발하기 위한 기본 작업 환경과 코드 프레임
+## 작업 환경 설정
+- 개발 환경(Code Editer) Visual Studio Code 또는 Cursor 사용 <br>
+- Python 표준 라이브러리와 tkinter만 사용. 별도 requirements 없음
+- 실행 위치는 `log-analyzer` 폴더. `python main.py`
+- 코드 결과물 확인은 위 명령으로 창을 열어 확인
+- 배포는 PyInstaller로 Windows exe를 만든 뒤 `dist\AutoAgingAnalyzer` 폴더 전체를 전달
+- exe 경로: 사용자디렉토리\AutoAgingAnalyzer\log-analyzer\dist\AutoAgingAnalyzer\AutoAgingAnalyzer.exe
+- 아이콘 파일: `log-analyzer\ntmore.ico`, `log-analyzer\ntmore.png`
+
+
+## Ver 1.0 / NTMORE 툴 아이콘
+<br>
+창 제목 표시줄과 작업 표시줄에 NTMORE 아이콘을 표시한다. 창 제목 버전은 1.0
+
+### ui/app.py
+```python
+def enable_windows_dpi() -> None:
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("NTMORE.AutoAgingAnalyzer")
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        return
+```
+
+```python
+def _apply_icon(self) -> None:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+    png = base / "ntmore.png"
+    ico = base / "ntmore.ico"
+    if png.is_file():
+        try:
+            image = tk.PhotoImage(file=str(png))
+            self.iconphoto(True, image)
+            self._icon_image = image
+        except tk.TclError:
+            pass
+    if ico.is_file():
+        try:
+            self.iconbitmap(str(ico))
+        except tk.TclError:
+            pass
+        self._set_windows_icon(ico)
+```
+
+exe로 묶을 때는 아이콘 파일을 같이 넣는다.
+
+```powershell
+python -m PyInstaller --noconfirm --windowed --name AutoAgingAnalyzer --icon ntmore.ico --add-data "ntmore.ico;." --add-data "ntmore.png;." main.py
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.0 / NTMORE 툴 아이콘**
+1. NTMORE 둥근 아이콘을 `ntmore.png`, `ntmore.ico`로 둔다
+2. `python main.py`로 실행해도 작업 표시줄이 Python 아이콘으로 묶이지 않도록 `NTMORE.AutoAgingAnalyzer` 앱 ID를 창보다 먼저 지정
+3. 창에는 png로 아이콘을 올리고, Windows 제목 표시줄에는 ico를 직접 지정
+4. exe 배포 시 `--icon ntmore.ico`와 `--add-data`로 두 아이콘 파일을 포함
+<br>
+---
+
+### 2026-10-26 GitHub Commit
+#### 본 툴을 개발하기 위한 기본 작업 환경과 코드 프레임
+## 작업 환경 설정
+- 개발 환경(Code Editer) Visual Studio Code 또는 Cursor 사용 <br>
+- Python 표준 라이브러리와 tkinter만 사용. 별도 requirements 없음
+- 실행 위치는 `log-analyzer` 폴더. `python main.py`
+- 코드 결과물 확인은 위 명령으로 창을 열어 확인
+- 배포는 PyInstaller로 Windows exe를 만든 뒤 `dist\AutoAgingAnalyzer` 폴더 전체를 전달
+- exe 경로: 사용자디렉토리\AutoAgingAnalyzer\log-analyzer\dist\AutoAgingAnalyzer\AutoAgingAnalyzer.exe
+
+
+## Ver 1.0 / FAIL 항목 이름과 결과 저장 파일 구분
+<br>
+FAIL 항목 표시 이름을 바꾸고, 결과 저장 파일에 어떤 FAIL이 나왔는지 파일별로 나눠 기록한다. 창 제목 버전은 1.0
+
+### core/check.py
+```python
+# 이 문구가 로그에 있으면 그 줄은 FAIL이다.
+FAIL_RULES = (
+    FailRule("Attach FAIL", ("Searching time 300 secs",)),
+    FailRule("Recevied Ack FAIL", ("[INFO]DELIVERY ACK FAIL",)),
+    FailRule("LWM2M Connect FAIL", ("[LWM2M]Device failed to connect oneM2M Server",)),
+    FailRule("Metering FAIL", ("Metering fail",)),
+    FailRule("NRST Reset", ("[RESET]NRST Reset",)),
+)
+```
+
+### ui/app.py
+```python
+writer.writerow(["결과", "파일", "경로", "FAIL 항목"])
+writer.writerows(rows)
+for name, full, findings in fail_groups:
+    writer.writerow([])
+    writer.writerow(["파일", name])
+    writer.writerow(["경로", full])
+    writer.writerow(["항목", "줄", "내용"])
+    writer.writerows(findings)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.0 / FAIL 항목 이름과 결과 저장 파일 구분**
+1. FAIL 항목 표시 이름을 변경. 로그에서 찾는 문구는 그대로
+ - `Searching FAIL` → `Attach FAIL` (`Searching time 300 secs`)
+ - `Ack FAIL` → `Recevied Ack FAIL` (`[INFO]DELIVERY ACK FAIL`)
+2. 체크박스, FAIL LOG, 결과 저장에 바뀐 이름이 같이 쓰임
+3. 결과 저장의 파일별 판정 줄에 `FAIL 항목`을 추가
+ - 그 파일에서 나온 항목 이름을 콤마로 나열. PASS와 N/A는 빈칸
+4. 그 아래 FAIL 줄은 파일마다 끊어서 기록
+ - 파일명과 경로를 먼저 쓰고, 그 아래에 항목, 줄, 내용만 붙임
+ - 다음 파일 앞에는 빈 줄
+5. csv와 txt 모두 같은 구분
+<br>
+---
+
 ### 2026-10-26 GitHub First Commit
 #### 본 툴을 개발하기 위한 기본 작업 환경과 코드 프레임
 ## 작업 환경 설정

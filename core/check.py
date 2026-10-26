@@ -35,8 +35,8 @@ class FailRule:
 
 # 이 문구가 로그에 있으면 그 줄은 FAIL이다.
 FAIL_RULES = (
-    FailRule("Searching FAIL", ("Searching time 300 secs",)),
-    FailRule("Ack FAIL", ("[INFO]DELIVERY ACK FAIL",)),
+    FailRule("Attach FAIL", ("Searching time 300 secs",)),
+    FailRule("Recevied Ack FAIL", ("[INFO]DELIVERY ACK FAIL",)),
     FailRule("LWM2M Connect FAIL", ("[LWM2M]Device failed to connect oneM2M Server",)),
     FailRule("Metering FAIL", ("Metering fail",)),
     FailRule("NRST Reset", ("[RESET]NRST Reset",)),
