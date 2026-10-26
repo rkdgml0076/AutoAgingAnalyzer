@@ -1,0 +1,669 @@
+"""로그 파일을 열고 걸러 보는 창."""
+
+from __future__ import annotations
+
+import csv
+import os
+import queue
+import subprocess
+import sys
+import threading
+import tkinter as tk
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+from core.check import FAIL_RULES, Finding, analyze, fails_in_range
+from core.reader import read_text
+from ui.win_open import ask_log_files
+
+APP_NAME = "AutoAgingAnalyzer"
+APP_VERSION = "1.0"
+APP_TITLE = f"{APP_NAME} {APP_VERSION}"
+
+FONT = ("Malgun Gothic", 10)
+PASS_COLOR = "#1b7f3a"
+FAIL_COLOR = "#a12626"
+MISS_COLOR = "#666666"
+
+
+@dataclass
+class LoadedLog:
+    path: Path
+    text: str
+    encoding: str
+    findings: list[Finding]
+    dates: frozenset[date]
+
+
+def enable_windows_dpi() -> None:
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        return
+
+
+class LogAnalyzerApp(tk.Tk):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title(APP_TITLE)
+        self.geometry("1100x720")
+        self.minsize(800, 520)
+
+        self.files: list[LoadedLog] = []
+        self.source_path: Path | None = None
+
+        today = date.today()
+        self.range_start = today
+        self.range_end = today
+        self.start_var = tk.StringVar(value=f"{today:%Y-%m-%d}")
+        self.end_var = tk.StringVar(value=f"{today:%Y-%m-%d}")
+        self._manual_end = f"{today:%Y-%m-%d}"
+        self.ignore_dates = tk.BooleanVar(value=False)
+        self.end_is_today = tk.BooleanVar(value=False)
+        self.status_var = tk.StringVar(value="준비")
+        self.rule_vars = {rule.name: tk.BooleanVar(value=True) for rule in FAIL_RULES}
+        self._syncing_files = False
+        self._load_generation = 0
+        self._load_active = False
+        self._load_polling = False
+        self._load_queue: queue.Queue = queue.Queue()
+
+        self._build()
+        self.bind("<Control-o>", lambda _event: self.open_file())
+        self.bind("<Control-O>", lambda _event: self.open_file())
+
+    def _build(self) -> None:
+        style = ttk.Style(self)
+        if "vista" in style.theme_names():
+            style.theme_use("vista")
+        style.configure(".", font=FONT)
+        style.configure("Treeview", font=FONT, rowheight=24)
+        style.configure("Treeview.Heading", font=(FONT[0], FONT[1], "bold"))
+
+        menu = tk.Menu(self)
+        file_menu = tk.Menu(menu, tearoff=0)
+        file_menu.add_command(label="열기", accelerator="Ctrl+O", command=self.open_file)
+        file_menu.add_command(label="새로고침", command=self.refresh_files)
+        file_menu.add_command(label="결과 저장", command=self.save_results)
+        file_menu.add_separator()
+        file_menu.add_command(label="종료", command=self.destroy)
+        menu.add_cascade(label="파일", menu=file_menu)
+        self.config(menu=menu)
+
+        period = ttk.Frame(self, padding=(12, 10, 12, 0))
+        period.pack(fill="x")
+        ttk.Label(period, text="조회 기간").pack(side="left")
+        ttk.Checkbutton(
+            period,
+            text="날짜 무시",
+            variable=self.ignore_dates,
+            command=self._on_ignore_dates_toggled,
+        ).pack(side="left", padx=(12, 0))
+        ttk.Label(period, text="시작").pack(side="left", padx=(12, 4))
+        self.start_entry = ttk.Entry(period, textvariable=self.start_var, width=12)
+        self.start_entry.pack(side="left")
+        ttk.Label(period, text="종료").pack(side="left", padx=(12, 4))
+        self.end_entry = ttk.Entry(period, textvariable=self.end_var, width=12)
+        self.end_entry.pack(side="left")
+        self.end_today_check = ttk.Checkbutton(
+            period,
+            text="종료 오늘",
+            variable=self.end_is_today,
+            command=self._on_end_today_toggled,
+        )
+        self.end_today_check.pack(side="left", padx=(8, 0))
+        ttk.Label(period, text="YYYY-MM-DD").pack(side="left", padx=(8, 0))
+
+        tests = ttk.Frame(self, padding=(12, 8, 12, 0))
+        tests.pack(fill="x")
+        ttk.Label(tests, text="LOG 테스트 사항").pack(side="left")
+        for rule in FAIL_RULES:
+            ttk.Checkbutton(
+                tests,
+                text=rule.name,
+                variable=self.rule_vars[rule.name],
+                command=self._on_rule_toggled,
+            ).pack(side="left", padx=(12, 0))
+
+        toolbar = ttk.Frame(self, padding=(12, 10, 12, 4))
+        toolbar.pack(fill="x")
+        ttk.Button(toolbar, text="파일 열기", command=self.open_file).pack(side="left")
+        ttk.Button(toolbar, text="새로고침", command=self.refresh_files).pack(side="left", padx=(8, 0))
+        ttk.Button(toolbar, text="결과 저장", command=self.save_results).pack(side="left", padx=(8, 0))
+
+        loaded_frame = ttk.Frame(self, padding=(12, 4, 12, 4))
+        loaded_frame.pack(fill="x")
+        ttk.Label(loaded_frame, text="열린 파일").pack(anchor="w")
+        loaded_box = ttk.Frame(loaded_frame)
+        loaded_box.pack(fill="x", pady=(4, 0))
+        self.file_list = ttk.Treeview(
+            loaded_box,
+            columns=("result", "path"),
+            show="headings",
+            height=5,
+            selectmode="browse",
+        )
+        self.file_list.heading("result", text="결과")
+        self.file_list.heading("path", text="파일")
+        self.file_list.column("result", width=80, minwidth=70, anchor="center", stretch=False)
+        self.file_list.column("path", width=760, minwidth=240, anchor="w", stretch=False)
+        self.file_list.tag_configure("PASS", foreground=PASS_COLOR)
+        self.file_list.tag_configure("FAIL", foreground=FAIL_COLOR)
+        self.file_list.tag_configure("NA", foreground=MISS_COLOR)
+        loaded_y = ttk.Scrollbar(loaded_box, orient="vertical", command=self.file_list.yview)
+        loaded_x = ttk.Scrollbar(loaded_box, orient="horizontal", command=self.file_list.xview)
+        self.file_list.configure(yscrollcommand=loaded_y.set, xscrollcommand=loaded_x.set)
+        self.file_list.grid(row=0, column=0, sticky="ew")
+        loaded_y.grid(row=0, column=1, sticky="ns")
+        loaded_x.grid(row=1, column=0, sticky="ew")
+        loaded_box.columnconfigure(0, weight=1)
+        self.file_list.bind("<<TreeviewSelect>>", self._on_loaded_file)
+        self.file_list.bind("<Double-1>", self._on_file_double_click)
+        self.file_list.bind("<Button-3>", self._on_file_right_click)
+
+        files_frame = ttk.Frame(self, padding=(12, 0, 12, 8))
+        files_frame.pack(fill="both", expand=True)
+        ttk.Label(files_frame, text="FAIL LOG").pack(anchor="w")
+        file_box = ttk.Frame(files_frame)
+        file_box.pack(fill="both", expand=True, pady=(4, 0))
+        self.file_tree = ttk.Treeview(
+            file_box,
+            columns=("item", "line", "content"),
+            show="tree headings",
+            selectmode="browse",
+        )
+        self.file_tree.heading("#0", text="파일")
+        self.file_tree.heading("item", text="항목")
+        self.file_tree.heading("line", text="줄")
+        self.file_tree.heading("content", text="내용")
+        self.file_tree.column("#0", width=180, minwidth=120, anchor="w", stretch=False)
+        self.file_tree.column("item", width=180, minwidth=120, anchor="w", stretch=False)
+        self.file_tree.column("line", width=70, minwidth=50, anchor="e", stretch=False)
+        self.file_tree.column("content", width=520, minwidth=200, anchor="w", stretch=False)
+        self.file_tree.tag_configure("GROUP", background="#e7eef6", font=(FONT[0], FONT[1], "bold"))
+        self.file_tree.tag_configure("FAIL", foreground=FAIL_COLOR)
+        file_ysb = ttk.Scrollbar(file_box, orient="vertical", command=self.file_tree.yview)
+        file_xsb = ttk.Scrollbar(file_box, orient="horizontal", command=self.file_tree.xview)
+        self.file_tree.configure(yscrollcommand=file_ysb.set, xscrollcommand=file_xsb.set)
+        self.file_tree.grid(row=0, column=0, sticky="nsew")
+        file_ysb.grid(row=0, column=1, sticky="ns")
+        file_xsb.grid(row=1, column=0, sticky="ew")
+        file_box.rowconfigure(0, weight=1)
+        file_box.columnconfigure(0, weight=1)
+        self.file_tree.bind("<<TreeviewSelect>>", self._on_file_selected)
+        self.file_tree.bind("<Control-c>", self._copy_fail_log)
+        self.file_tree.bind("<Control-C>", self._copy_fail_log)
+
+        status = ttk.Frame(self, padding=(12, 6))
+        status.pack(fill="x")
+        ttk.Label(status, textvariable=self.status_var).pack(side="left")
+        self.pass_status = tk.Label(status, font=FONT, fg=PASS_COLOR)
+        self.fail_status = tk.Label(status, font=FONT, fg=FAIL_COLOR)
+        self.na_status = tk.Label(status, font=FONT, fg=MISS_COLOR)
+
+    def open_file(self) -> None:
+        try:
+            selected = ask_log_files(self.winfo_id())
+        except OSError:
+            selected = filedialog.askopenfilenames(
+                title="로그 파일 선택",
+                filetypes=[
+                    ("로그/텍스트", "*.log *.txt *.out *"),
+                    ("모든 파일", "*"),
+                ],
+            )
+        if not selected:
+            return
+        self._load_paths([Path(item) for item in selected])
+
+    def _load_paths(self, paths: list[Path]) -> None:
+        if not self.ignore_dates.get():
+            period = self._read_range()
+            if period is None:
+                return
+            self.range_start, self.range_end = period
+        self._load_generation += 1
+        generation = self._load_generation
+        self._load_active = True
+        total = len(paths)
+        self._show_message(f"읽는 중... 0/{total}")
+        self.update_idletasks()
+        threading.Thread(
+            target=self._load_worker,
+            args=(list(paths), generation),
+            daemon=True,
+        ).start()
+        self._schedule_drain()
+
+    def _load_worker(self, paths: list[Path], generation: int) -> None:
+        loaded: list[LoadedLog] = []
+        errors: list[str] = []
+        total = len(paths)
+        try:
+            for index, path in enumerate(paths, start=1):
+                if generation != self._load_generation:
+                    return
+                self._load_queue.put(
+                    ("progress", generation, f"읽는 중... {index}/{total} · {path.name}")
+                )
+                try:
+                    text, encoding = read_text(path)
+                except OSError as exc:
+                    errors.append(f"{path.name}: {exc}")
+                    continue
+                checked = analyze(text)
+                loaded.append(
+                    LoadedLog(
+                        path=path,
+                        text=text,
+                        encoding=encoding,
+                        findings=checked.findings,
+                        dates=checked.dates,
+                    )
+                )
+        except Exception as exc:
+            errors.append(str(exc))
+        self._load_queue.put(("done", generation, loaded, errors))
+
+    def _schedule_drain(self) -> None:
+        if self._load_polling:
+            return
+        self._load_polling = True
+        self.after(50, self._drain_load)
+
+    def _drain_load(self) -> None:
+        self._load_polling = False
+        if not self.winfo_exists():
+            return
+        try:
+            while True:
+                message = self._load_queue.get_nowait()
+                kind = message[0]
+                generation = message[1]
+                if generation != self._load_generation:
+                    continue
+                if kind == "progress":
+                    self._show_message(message[2])
+                    continue
+                self._load_active = False
+                self._finish_load(message[2], message[3])
+                return
+        except queue.Empty:
+            pass
+        if self._load_active:
+            self._schedule_drain()
+
+    def _finish_load(self, loaded: list[LoadedLog], errors: list[str]) -> None:
+        if errors:
+            messagebox.showerror("파일을 열 수 없습니다", "\n".join(errors))
+        if not loaded:
+            self._show_message("준비")
+            return
+        self.files = loaded
+        self._show_message("결과 표시 중...")
+        self.update_idletasks()
+        self._fill_file_list()
+        self._fill_file_tree()
+        self._set_status()
+        self._show_first_result()
+
+    def save_results(self) -> None:
+        if not self.files:
+            messagebox.showinfo(APP_TITLE, "먼저 파일을 여세요.")
+            return
+        path_str = filedialog.asksaveasfilename(
+            title="결과 저장",
+            defaultextension=".csv",
+            filetypes=[("CSV", "*.csv"), ("텍스트", "*.txt")],
+            initialfile="AutoAgingAnalyzer_결과.csv",
+        )
+        if not path_str:
+            return
+        path = Path(path_str)
+        try:
+            self._write_results(path)
+        except OSError as exc:
+            messagebox.showerror("저장할 수 없습니다", str(exc))
+            return
+        self._show_message(f"저장했습니다 · {path}")
+
+    def _write_results(self, path: Path) -> None:
+        condition = (
+            "날짜 무시"
+            if self.ignore_dates.get()
+            else f"{self.range_start:%Y-%m-%d} ~ {self.range_end:%Y-%m-%d}"
+        )
+        tests = ", ".join(name for name, var in self.rule_vars.items() if var.get())
+        rows = [(self._file_result(item), item.path.name, str(item.path)) for item in self.files]
+        counts = {name: sum(result == name for result, _file, _path in rows) for name in ("PASS", "FAIL", "N/A")}
+        if path.suffix.lower() == ".csv":
+            with path.open("w", encoding="utf-8-sig", newline="") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["프로그램", APP_TITLE])
+                writer.writerow(["조건", condition])
+                writer.writerow(["LOG 테스트", tests])
+                writer.writerow(["PASS", counts["PASS"]])
+                writer.writerow(["FAIL", counts["FAIL"]])
+                writer.writerow(["N/A", counts["N/A"]])
+                writer.writerow([])
+                writer.writerow(["결과", "파일", "경로"])
+                writer.writerows(rows)
+            return
+        lines = [
+            APP_TITLE,
+            f"조건: {condition}",
+            f"LOG 테스트: {tests}",
+            f"PASS {counts['PASS']} · FAIL {counts['FAIL']} · N/A {counts['N/A']}",
+            "",
+            "결과\t파일\t경로",
+            *(f"{result}\t{name}\t{full}" for result, name, full in rows),
+        ]
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def refresh_files(self) -> None:
+        if not self.files:
+            messagebox.showinfo(APP_TITLE, "먼저 파일을 여세요.")
+            return
+        self._load_paths([item.path for item in self.files])
+
+    def _fill_file_list(self) -> None:
+        self.file_list.delete(*self.file_list.get_children())
+        for index, item in enumerate(self.files):
+            result = self._file_result(item)
+            self.file_list.insert(
+                "",
+                "end",
+                iid=str(index),
+                values=(result, item.path.name),
+                tags=("NA" if result == "N/A" else result,),
+            )
+        self._fit_column(self.file_list, "path", 760)
+
+    def _fill_file_tree(self) -> None:
+        self.file_tree.delete(*self.file_tree.get_children())
+        for file_index, item in enumerate(self.files):
+            fails = self._period_fails(item)
+            if not fails:
+                continue
+            parent = self.file_tree.insert(
+                "",
+                "end",
+                iid=f"file:{file_index}",
+                text=item.path.name,
+                open=True,
+                tags=("GROUP",),
+            )
+            for finding_index, finding in enumerate(fails):
+                line = "" if finding.line_no is None else str(finding.line_no)
+                self.file_tree.insert(
+                    parent,
+                    "end",
+                    iid=f"{file_index}:{finding_index}",
+                    values=(finding.name, line, finding.content),
+                    tags=("FAIL",),
+                )
+        self._fit_column(self.file_tree, "#0", 180)
+        self._fit_column(self.file_tree, "content", 520, per_char=12)
+        self._fit_column(self.file_tree, "item", 180)
+
+    def _first_result_iid(self) -> str:
+        for file_index, item in enumerate(self.files):
+            if self._period_fails(item):
+                return f"{file_index}:0"
+        return ""
+
+    def _show_first_result(self) -> None:
+        first = self._first_result_iid()
+        if first:
+            self._select_result(first)
+            return
+        if self.files:
+            self._select_opened(0)
+
+    def _select_result(self, iid: str) -> None:
+        if not iid or not self.file_tree.exists(iid):
+            self._show_first_result()
+            return
+        if self.file_tree.selection() != (iid,):
+            self.file_tree.selection_set(iid)
+            self.file_tree.focus(iid)
+            self.file_tree.see(iid)
+        self._on_file_selected()
+
+    def _copy_fail_log(self, _event: object = None) -> str:
+        selected = self.file_tree.selection()
+        rows: list[str] = []
+        for iid in selected:
+            if iid.startswith("file:"):
+                name = self.file_tree.item(iid, "text")
+                for child in self.file_tree.get_children(iid):
+                    rows.append("\t".join((name, *self.file_tree.item(child, "values"))))
+                continue
+            parent = self.file_tree.parent(iid)
+            name = self.file_tree.item(parent, "text") if parent else ""
+            rows.append("\t".join((name, *self.file_tree.item(iid, "values"))))
+        if rows:
+            self.clipboard_clear()
+            self.clipboard_append("\n".join(rows))
+        return "break"
+
+    def _fail_file_index(self, iid: str) -> int | None:
+        head, sep, tail = iid.partition(":")
+        if not sep:
+            return None
+        if head == "file" and tail.isdigit():
+            return int(tail)
+        if head.isdigit():
+            return int(head)
+        return None
+
+    def _on_file_selected(self, _event: object = None) -> None:
+        if self._syncing_files:
+            return
+        selected = self.file_tree.selection()
+        if not selected:
+            return
+        file_index = self._fail_file_index(selected[0])
+        if file_index is None:
+            return
+        loaded = self.files[file_index]
+        self._highlight_loaded(file_index)
+        self.source_path = loaded.path
+        self._set_status()
+
+    def _on_loaded_file(self, _event: object = None) -> None:
+        if self._syncing_files:
+            return
+        selected = self.file_list.selection()
+        if not selected:
+            return
+        self._select_opened(int(selected[0]))
+
+    def _on_file_double_click(self, event: tk.Event) -> None:
+        if self.file_list.identify_region(event.x, event.y) != "cell":
+            return
+        self._open_selected_file(choose_program=False)
+
+    def _on_file_right_click(self, event: tk.Event) -> None:
+        row = self.file_list.identify_row(event.y)
+        if not row:
+            return
+        self.file_list.selection_set(row)
+        self.file_list.focus(row)
+        menu = tk.Menu(self, tearoff=0)
+        menu.add_command(label="열기", command=lambda: self._open_selected_file(False))
+        menu.add_command(label="연결 프로그램...", command=lambda: self._open_selected_file(True))
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def _open_selected_file(self, choose_program: bool) -> None:
+        selected = self.file_list.selection()
+        if not selected:
+            return
+        path = self.files[int(selected[0])].path
+        if not path.is_file():
+            messagebox.showerror("파일을 열 수 없습니다", f"파일이 없습니다.\n{path}")
+            return
+        try:
+            if choose_program:
+                subprocess.Popen(["rundll32.exe", "shell32.dll,OpenAs_RunDLL", str(path)])
+                return
+            os.startfile(path)
+        except OSError as exc:
+            messagebox.showerror("파일을 열 수 없습니다", str(exc))
+
+    def _select_opened(self, index: int) -> None:
+        self._highlight_loaded(index)
+        loaded = self.files[index]
+        fails = self._period_fails(loaded)
+        if not fails:
+            self.file_tree.selection_remove(*self.file_tree.selection())
+            self.source_path = loaded.path
+            self._set_status()
+            return
+        self._select_result(f"{index}:0")
+
+    def _highlight_loaded(self, index: int) -> None:
+        if self._syncing_files:
+            return
+        iid = str(index)
+        if not self.file_list.exists(iid) or self.file_list.selection() == (iid,):
+            return
+        self._syncing_files = True
+        self.file_list.selection_set(iid)
+        self.file_list.focus(iid)
+        self.file_list.see(iid)
+        self._syncing_files = False
+
+    def _fit_column(self, tree: ttk.Treeview, column: str, minimum: int, per_char: int = 8) -> None:
+        width = minimum
+        pending = list(tree.get_children())
+        while pending:
+            iid = pending.pop(0)
+            pending.extend(tree.get_children(iid))
+            if column == "#0":
+                text = tree.item(iid, "text")
+            else:
+                text = tree.set(iid, column)
+            width = max(width, min(len(text) * per_char + 40, 16000))
+        tree.column(column, width=width, stretch=False)
+
+    def _show_message(self, text: str) -> None:
+        self.pass_status.pack_forget()
+        self.fail_status.pack_forget()
+        self.na_status.pack_forget()
+        self.status_var.set(text)
+
+    def _set_status(self) -> None:
+        if not self.files:
+            self._show_message("준비")
+            return
+        results = [self._file_result(item) for item in self.files]
+        if self.ignore_dates.get():
+            prefix = "날짜 무시 · "
+        else:
+            prefix = f"{self.range_start:%Y-%m-%d} ~ {self.range_end:%Y-%m-%d} · "
+        self.status_var.set(prefix)
+        self.pass_status.configure(text=f"PASS {results.count('PASS')}")
+        self.fail_status.configure(text=f"  FAIL {results.count('FAIL')}")
+        self.na_status.configure(text=f"  N/A {results.count('N/A')}")
+        self.pass_status.pack(side="left")
+        self.fail_status.pack(side="left")
+        self.na_status.pack(side="left")
+
+    def _read_range(self) -> tuple[date, date] | None:
+        if self.end_is_today.get():
+            self.end_var.set(f"{date.today():%Y-%m-%d}")
+        try:
+            start = date.fromisoformat(self.start_var.get().strip())
+            end = date.fromisoformat(self.end_var.get().strip())
+        except ValueError:
+            messagebox.showerror("날짜", "날짜는 YYYY-MM-DD 형식으로 입력하세요.")
+            return None
+        if start > end:
+            messagebox.showerror("날짜", "시작 날짜가 종료 날짜보다 늦습니다.")
+            return None
+        return start, end
+
+    def _on_rule_toggled(self) -> None:
+        self._redraw_results()
+
+    def _on_ignore_dates_toggled(self) -> None:
+        self._sync_date_inputs()
+        if not self.ignore_dates.get():
+            period = self._read_range()
+            if period is None:
+                self.ignore_dates.set(True)
+                self._sync_date_inputs()
+                return
+            self.range_start, self.range_end = period
+        self._redraw_results()
+
+    def _on_end_today_toggled(self) -> None:
+        if self.end_is_today.get():
+            self._manual_end = self.end_var.get()
+            self.end_var.set(f"{date.today():%Y-%m-%d}")
+        else:
+            self.end_var.set(self._manual_end)
+        self._sync_date_inputs()
+        if self.ignore_dates.get():
+            return
+        period = self._read_range()
+        if period is None:
+            self.end_is_today.set(False)
+            self.end_var.set(self._manual_end)
+            self._sync_date_inputs()
+            return
+        self.range_start, self.range_end = period
+        self._redraw_results()
+
+    def _sync_date_inputs(self) -> None:
+        use_period = not self.ignore_dates.get()
+        lock_end = self.end_is_today.get()
+        self.start_entry.configure(state="normal" if use_period else "disabled")
+        self.end_entry.configure(state="normal" if use_period and not lock_end else "disabled")
+        self.end_today_check.configure(state="normal" if use_period else "disabled")
+
+    def _redraw_results(self) -> None:
+        if not self.files or self._load_active:
+            return
+        selected = self.file_list.selection()
+        index = int(selected[0]) if selected else 0
+        self._syncing_files = True
+        self._fill_file_list()
+        self._fill_file_tree()
+        self._set_status()
+        self._syncing_files = False
+        if self.files:
+            self._select_opened(min(index, len(self.files) - 1))
+
+    def _enabled_rule_names(self) -> set[str]:
+        return {name for name, var in self.rule_vars.items() if var.get()}
+
+    def _period_fails(self, item: LoadedLog) -> list[Finding]:
+        enabled = self._enabled_rule_names()
+        if self.ignore_dates.get():
+            findings = [finding for finding in item.findings if finding.status == "FAIL"]
+        else:
+            findings = fails_in_range(item.findings, self.range_start, self.range_end)
+        return [finding for finding in findings if finding.name in enabled]
+
+    def _file_result(self, item: LoadedLog) -> str:
+        if not self.ignore_dates.get() and not any(
+            self.range_start <= logged <= self.range_end for logged in item.dates
+        ):
+            return "N/A"
+        if self._period_fails(item):
+            return "FAIL"
+        return "PASS"
+
+
+def run() -> None:
+    enable_windows_dpi()
+    app = LogAnalyzerApp()
+    app.mainloop()
