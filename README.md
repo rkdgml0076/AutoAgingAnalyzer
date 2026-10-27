@@ -1,3 +1,83 @@
+### 2026-10-27 GitHub Commit
+#### 본 툴을 개발하기 위한 기본 작업 환경과 코드 프레임
+## 작업 환경 설정
+- 개발 환경(Code Editer) Visual Studio Code 또는 Cursor 사용 <br>
+- Python 표준 라이브러리와 tkinter만 사용. 별도 requirements 없음
+- 실행 위치는 `log-analyzer` 폴더. `python main.py`
+- 코드 결과물 확인은 위 명령으로 창을 열어 확인
+- 배포는 PyInstaller로 Windows exe를 만든 뒤 `dist\AutoAgingAnalyzer` 폴더 전체를 전달
+- exe 경로: 사용자디렉토리\AutoAgingAnalyzer\log-analyzer\dist\AutoAgingAnalyzer\AutoAgingAnalyzer.exe
+- 아이콘 파일: `log-analyzer\ntmore.ico`, `log-analyzer\ntmore.png`
+
+
+## Ver 1.0 / 파일 추가·삭제와 FAIL LOG 정리
+<br>
+이미 연 파일은 유지한 채 다른 파일을 더하고, 목록에서만 빼며, FAIL LOG는 파일명 바로 아래에 항목을 붙인다. 창 제목 버전은 1.0
+
+### ui/app.py
+```python
+self._load_paths([Path(item) for item in selected], append=True)
+```
+
+```python
+def _merge_loaded(self, loaded: list[LoadedLog]) -> None:
+    incoming = {item.path.resolve(): item for item in loaded}
+    merged: list[LoadedLog] = []
+    seen: set[Path] = set()
+    for item in self.files:
+        key = item.path.resolve()
+        seen.add(key)
+        merged.append(incoming.get(key, item))
+    for item in loaded:
+        key = item.path.resolve()
+        if key not in seen:
+            merged.append(item)
+            seen.add(key)
+    self.files = merged
+```
+
+```python
+ttk.Button(
+    loaded_header, text="Clear", style="Small.TButton", command=self.clean_files
+).pack(side="right")
+ttk.Button(
+    loaded_header, text="선택 삭제", style="Small.TButton", command=self._delete_selected_file
+).pack(side="right", padx=(0, 8))
+```
+
+```python
+parent = self.file_tree.insert(
+    "",
+    "end",
+    iid=f"file:{file_index}",
+    text=self._file_label(item),
+    values=(self._file_label(item), "", ""),
+    open=True,
+    tags=("GROUP",),
+)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.0 / 파일 추가·삭제와 FAIL LOG 정리**
+1. 파일 열기는 기존 목록 뒤에 추가한다. 같은 경로는 새로 읽은 내용으로 바꾼다
+ - 새로고침은 지금 열린 파일만 디스크에서 다시 읽는다
+ - 파일명이 겹치면 `상위폴더\파일명`으로 표시하고, 하나만 있으면 파일명만 표시
+2. 열린 파일 제목 오른쪽에 `선택 삭제`, `Clear`를 둔다. 상단 도구 모음은 파일 열기, 새로고침, 결과 저장
+ - 선택 삭제는 목록에서 고른 파일만 뺀다. Delete 키, 우클릭, 파일 메뉴도 같다
+ - Clear는 확인 창에서 예를 눌러야 열린 파일과 FAIL LOG를 비운다. 디스크의 로그 파일은 그대로 둔다
+3. FAIL LOG 열은 항목, 줄, 내용이다. 파일명은 그 파일의 FAIL 줄 바로 위 행 첫 칸에 표시
+4. 화면과 판정에 쓰이지 않던 코드를 제거
+ - `core/parser.py`의 로그 레벨 분해
+ - `core/check.py`의 예전 PASS 목록, RESET, POWER OFF
+ - 저장만 하고 읽지 않던 인코딩 항목
+5. 화면
+ --Image 참고-- <br>
+<img width="879" height="625" alt="Image" src="https://github.com/user-attachments/assets/4bf9437f-84df-4a10-b168-4e8ef4fc3fc2" />
+<br>
+---
+
 ### 2026-10-26 GitHub Commit
 #### 본 툴을 개발하기 위한 기본 작업 환경과 코드 프레임
 ## 작업 환경 설정

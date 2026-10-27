@@ -32,7 +32,6 @@ MISS_COLOR = "#666666"
 class LoadedLog:
     path: Path
     text: str
-    encoding: str
     findings: list[Finding]
     dates: frozenset[date]
 
@@ -133,11 +132,14 @@ class LogAnalyzerApp(tk.Tk):
         style.configure(".", font=FONT)
         style.configure("Treeview", font=FONT, rowheight=24)
         style.configure("Treeview.Heading", font=(FONT[0], FONT[1], "bold"))
+        style.configure("Small.TButton", font=(FONT[0], 9), padding=(6, 0))
 
         menu = tk.Menu(self)
         file_menu = tk.Menu(menu, tearoff=0)
         file_menu.add_command(label="열기", accelerator="Ctrl+O", command=self.open_file)
         file_menu.add_command(label="새로고침", command=self.refresh_files)
+        file_menu.add_command(label="선택 삭제", command=self._delete_selected_file)
+        file_menu.add_command(label="Clear", command=self.clean_files)
         file_menu.add_command(label="결과 저장", command=self.save_results)
         file_menu.add_separator()
         file_menu.add_command(label="종료", command=self.destroy)
@@ -182,12 +184,20 @@ class LogAnalyzerApp(tk.Tk):
         toolbar = ttk.Frame(self, padding=(12, 10, 12, 4))
         toolbar.pack(fill="x")
         ttk.Button(toolbar, text="파일 열기", command=self.open_file).pack(side="left")
-        ttk.Button(toolbar, text="새로고침", command=self.refresh_files).pack(side="left", padx=(8, 0))
-        ttk.Button(toolbar, text="결과 저장", command=self.save_results).pack(side="left", padx=(8, 0))
+        ttk.Button(toolbar, text="새로고침", command=self.refresh_files).pack(side="left", padx=(12, 0))
+        ttk.Button(toolbar, text="결과 저장", command=self.save_results).pack(side="left", padx=(12, 0))
 
         loaded_frame = ttk.Frame(self, padding=(12, 4, 12, 4))
         loaded_frame.pack(fill="x")
-        ttk.Label(loaded_frame, text="열린 파일").pack(anchor="w")
+        loaded_header = ttk.Frame(loaded_frame)
+        loaded_header.pack(fill="x")
+        ttk.Label(loaded_header, text="열린 파일").pack(side="left")
+        ttk.Button(
+            loaded_header, text="Clear", style="Small.TButton", command=self.clean_files
+        ).pack(side="right")
+        ttk.Button(
+            loaded_header, text="선택 삭제", style="Small.TButton", command=self._delete_selected_file
+        ).pack(side="right", padx=(0, 8))
         loaded_box = ttk.Frame(loaded_frame)
         loaded_box.pack(fill="x", pady=(4, 0))
         self.file_list = ttk.Treeview(
@@ -213,6 +223,7 @@ class LogAnalyzerApp(tk.Tk):
         loaded_box.columnconfigure(0, weight=1)
         self.file_list.bind("<<TreeviewSelect>>", self._on_loaded_file)
         self.file_list.bind("<Double-1>", self._on_file_double_click)
+        self.file_list.bind("<Delete>", self._delete_selected_file)
         self.file_list.bind("<Button-3>", self._on_file_right_click)
 
         files_frame = ttk.Frame(self, padding=(12, 0, 12, 8))
@@ -223,15 +234,13 @@ class LogAnalyzerApp(tk.Tk):
         self.file_tree = ttk.Treeview(
             file_box,
             columns=("item", "line", "content"),
-            show="tree headings",
+            show="headings",
             selectmode="browse",
         )
-        self.file_tree.heading("#0", text="파일")
         self.file_tree.heading("item", text="항목")
         self.file_tree.heading("line", text="줄")
         self.file_tree.heading("content", text="내용")
-        self.file_tree.column("#0", width=180, minwidth=120, anchor="w", stretch=False)
-        self.file_tree.column("item", width=180, minwidth=120, anchor="w", stretch=False)
+        self.file_tree.column("item", width=180, minwidth=80, anchor="w", stretch=False)
         self.file_tree.column("line", width=70, minwidth=50, anchor="e", stretch=False)
         self.file_tree.column("content", width=520, minwidth=200, anchor="w", stretch=False)
         self.file_tree.tag_configure("GROUP", background="#e7eef6", font=(FONT[0], FONT[1], "bold"))
@@ -268,9 +277,9 @@ class LogAnalyzerApp(tk.Tk):
             )
         if not selected:
             return
-        self._load_paths([Path(item) for item in selected])
+        self._load_paths([Path(item) for item in selected], append=True)
 
-    def _load_paths(self, paths: list[Path]) -> None:
+    def _load_paths(self, paths: list[Path], append: bool = False) -> None:
         if not self.ignore_dates.get():
             period = self._read_range()
             if period is None:
@@ -284,12 +293,12 @@ class LogAnalyzerApp(tk.Tk):
         self.update_idletasks()
         threading.Thread(
             target=self._load_worker,
-            args=(list(paths), generation),
+            args=(list(paths), generation, append),
             daemon=True,
         ).start()
         self._schedule_drain()
 
-    def _load_worker(self, paths: list[Path], generation: int) -> None:
+    def _load_worker(self, paths: list[Path], generation: int, append: bool) -> None:
         loaded: list[LoadedLog] = []
         errors: list[str] = []
         total = len(paths)
@@ -301,7 +310,7 @@ class LogAnalyzerApp(tk.Tk):
                     ("progress", generation, f"읽는 중... {index}/{total} · {path.name}")
                 )
                 try:
-                    text, encoding = read_text(path)
+                    text, _encoding = read_text(path)
                 except OSError as exc:
                     errors.append(f"{path.name}: {exc}")
                     continue
@@ -310,14 +319,13 @@ class LogAnalyzerApp(tk.Tk):
                     LoadedLog(
                         path=path,
                         text=text,
-                        encoding=encoding,
                         findings=checked.findings,
                         dates=checked.dates,
                     )
                 )
         except Exception as exc:
             errors.append(str(exc))
-        self._load_queue.put(("done", generation, loaded, errors))
+        self._load_queue.put(("done", generation, loaded, errors, append))
 
     def _schedule_drain(self) -> None:
         if self._load_polling:
@@ -340,26 +348,51 @@ class LogAnalyzerApp(tk.Tk):
                     self._show_message(message[2])
                     continue
                 self._load_active = False
-                self._finish_load(message[2], message[3])
+                self._finish_load(message[2], message[3], message[4])
                 return
         except queue.Empty:
             pass
         if self._load_active:
             self._schedule_drain()
 
-    def _finish_load(self, loaded: list[LoadedLog], errors: list[str]) -> None:
+    def _finish_load(self, loaded: list[LoadedLog], errors: list[str], append: bool) -> None:
         if errors:
             messagebox.showerror("파일을 열 수 없습니다", "\n".join(errors))
         if not loaded:
-            self._show_message("준비")
+            if not self.files:
+                self._show_message("준비")
             return
-        self.files = loaded
+        if append:
+            self._merge_loaded(loaded)
+        else:
+            self.files = loaded
         self._show_message("결과 표시 중...")
         self.update_idletasks()
         self._fill_file_list()
         self._fill_file_tree()
         self._set_status()
         self._show_first_result()
+
+    def _merge_loaded(self, loaded: list[LoadedLog]) -> None:
+        incoming = {item.path.resolve(): item for item in loaded}
+        merged: list[LoadedLog] = []
+        seen: set[Path] = set()
+        for item in self.files:
+            key = item.path.resolve()
+            seen.add(key)
+            merged.append(incoming.get(key, item))
+        for item in loaded:
+            key = item.path.resolve()
+            if key not in seen:
+                merged.append(item)
+                seen.add(key)
+        self.files = merged
+
+    def _file_label(self, item: LoadedLog) -> str:
+        name = item.path.name
+        if sum(other.path.name == name for other in self.files) > 1:
+            return f"{item.path.parent.name}\\{name}"
+        return name
 
     def save_results(self) -> None:
         if not self.files:
@@ -394,11 +427,11 @@ class LogAnalyzerApp(tk.Tk):
             result = self._file_result(item)
             fails = self._period_fails(item)
             names = list(dict.fromkeys(finding.name for finding in fails))
-            rows.append((result, item.path.name, str(item.path), ", ".join(names)))
+            rows.append((result, self._file_label(item), str(item.path), ", ".join(names)))
             if fails:
                 fail_groups.append(
                     (
-                        item.path.name,
+                        self._file_label(item),
                         str(item.path),
                         [
                             (
@@ -457,6 +490,49 @@ class LogAnalyzerApp(tk.Tk):
             return
         self._load_paths([item.path for item in self.files])
 
+    def _delete_selected_file(self, _event: object = None) -> str:
+        if self._load_active:
+            return "break"
+        selected = self.file_list.selection()
+        if selected:
+            self._remove_opened(int(selected[0]))
+        return "break"
+
+    def _remove_opened(self, index: int) -> None:
+        if not 0 <= index < len(self.files):
+            return
+        removed = self.files.pop(index)
+        if self.source_path == removed.path:
+            self.source_path = None
+        self._syncing_files = True
+        self._fill_file_list()
+        self._fill_file_tree()
+        self._syncing_files = False
+        if not self.files:
+            self._show_message("준비")
+            return
+        self._set_status()
+        self._select_opened(min(index, len(self.files) - 1))
+
+    def clean_files(self) -> None:
+        if not self.files or self._load_active:
+            return
+        agreed = messagebox.askyesno(
+            APP_TITLE,
+            "열린 파일과 FAIL LOG를 모두 비울까요?\n디스크의 로그 파일은 삭제되지 않습니다.",
+        )
+        if not agreed:
+            return
+        self._load_generation += 1
+        self._load_active = False
+        self.files.clear()
+        self.source_path = None
+        self._syncing_files = True
+        self.file_list.delete(*self.file_list.get_children())
+        self.file_tree.delete(*self.file_tree.get_children())
+        self._syncing_files = False
+        self._show_message("준비")
+
     def _fill_file_list(self) -> None:
         self.file_list.delete(*self.file_list.get_children())
         for index, item in enumerate(self.files):
@@ -465,7 +541,7 @@ class LogAnalyzerApp(tk.Tk):
                 "",
                 "end",
                 iid=str(index),
-                values=(result, item.path.name),
+                values=(result, self._file_label(item)),
                 tags=("NA" if result == "N/A" else result,),
             )
         self._fit_column(self.file_list, "path", 760)
@@ -480,7 +556,8 @@ class LogAnalyzerApp(tk.Tk):
                 "",
                 "end",
                 iid=f"file:{file_index}",
-                text=item.path.name,
+                text=self._file_label(item),
+                values=(self._file_label(item), "", ""),
                 open=True,
                 tags=("GROUP",),
             )
@@ -493,7 +570,6 @@ class LogAnalyzerApp(tk.Tk):
                     values=(finding.name, line, finding.content),
                     tags=("FAIL",),
                 )
-        self._fit_column(self.file_tree, "#0", 180)
         self._fit_column(self.file_tree, "content", 520, per_char=12)
         self._fit_column(self.file_tree, "item", 180)
 
@@ -584,6 +660,8 @@ class LogAnalyzerApp(tk.Tk):
         menu = tk.Menu(self, tearoff=0)
         menu.add_command(label="열기", command=lambda: self._open_selected_file(False))
         menu.add_command(label="연결 프로그램...", command=lambda: self._open_selected_file(True))
+        menu.add_separator()
+        menu.add_command(label="목록에서 삭제", command=self._delete_selected_file)
         menu.tk_popup(event.x_root, event.y_root)
 
     def _open_selected_file(self, choose_program: bool) -> None:
@@ -631,10 +709,7 @@ class LogAnalyzerApp(tk.Tk):
         while pending:
             iid = pending.pop(0)
             pending.extend(tree.get_children(iid))
-            if column == "#0":
-                text = tree.item(iid, "text")
-            else:
-                text = tree.set(iid, column)
+            text = tree.set(iid, column)
             width = max(width, min(len(text) * per_char + 40, 16000))
         tree.column(column, width=width, stretch=False)
 
