@@ -119,7 +119,7 @@ APP_VERSION = "1.4"
 4. 창 제목 버전을 1.4로 올린다. exe에 반영하려면 다시 빌드한다
 5. 화면
  --Image 참고-- <br>
-<img width="879" height="625" alt="Image" src="이미지 주소" />
+<img width="1094" height="778" alt="Image" src="https://github.com/user-attachments/assets/dfbdad80-567a-4290-b05f-62e9cb565150" />
 <br>
 ---
 
