@@ -1,3 +1,274 @@
+### 2026-10-28 GitHub Commit
+#### 본 툴을 개발하기 위한 기본 작업 환경과 코드 프레임
+## 작업 환경 설정
+- 개발 환경(Code Editer) Visual Studio Code 또는 Cursor 사용 <br>
+- Python 표준 라이브러리와 tkinter만 사용. 별도 requirements 없음
+- 실행 위치는 `log-analyzer` 폴더. `python main.py`
+- 코드 결과물 확인은 위 명령으로 창을 열어 확인
+- 배포는 PyInstaller로 Windows exe를 만든 뒤 `dist\AutoAgingAnalyzer` 폴더 전체를 전달
+- exe 경로: 사용자디렉토리\AutoAgingAnalyzer\log-analyzer\dist\AutoAgingAnalyzer\AutoAgingAnalyzer.exe
+- 아이콘 파일: `log-analyzer\ntmore.ico`, `log-analyzer\ntmore.png`
+
+
+## Ver 1.8 / 하단 결과 표시
+<br>
+조회 기간과 PASS, FAIL, N/A는 작업 표시줄에 가리지 않게 창 아래에 둔다. 창 제목 버전은 1.8
+
+### ui/app.py
+```python
+APP_VERSION = "1.8"
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.8 / 하단 결과 표시**
+1. 날짜, PASS, FAIL, N/A 줄은 창 맨 아래에 고정한다
+2. 창이 화면 아래로 넘어가면 작업 영역 안으로 옮겨, 그 줄이 작업 표시줄에 가리지 않게 한다
+3. 창 제목 버전을 1.8로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.7 / 업로드 폴더 선택
+<br>
+업로드 폴더는 경로 칸에 직접 넣거나, 탐색기 창에서 들어가 고른다. 창 제목 버전은 1.7
+
+### ui/app.py
+```python
+APP_VERSION = "1.7"
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.7 / 업로드 폴더 선택**
+1. 결과자료 업데이트를 켜면 옆 칸에 폴더 경로를 붙여 넣고 Enter로 지정한다
+2. 폴더 선택은 탐색기 창이다. 폴더를 들어가 고른 뒤 폴더 선택을 누르면 그 폴더가 업로드 경로가 된다
+3. 창 안에 파일도 보인다. 파일을 고르면 그 파일이 있는 폴더를 쓴다
+4. 창 제목 버전을 1.7로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.6 / 2시간 공백은 N/A
+<br>
+로그가 2시간 이상 비고 그 전까지 FAIL이 없으면 파일 결과를 N/A로 본다. 창 제목 버전은 1.6
+
+### ui/app.py
+```python
+APP_VERSION = "1.6"
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.6 / 2시간 공백은 N/A**
+1. 기간 안에서 로그 시각이 2시간 이상 비면 그 시각에서 조회를 끝낸다
+2. 그 전까지 FAIL이 없으면 파일 결과는 N/A다
+3. 비기 전에 FAIL이 있으면 파일 결과는 FAIL이다
+4. 마지막 로그 뒤 2시간이 지나기 전에는 PASS 또는 FAIL로 판정한다
+5. 창 제목 버전을 1.6으로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.5 / 기본 조회 시각
+<br>
+시작 시각은 00:00, 종료 시각은 현재 시각을 기본으로 둔다. 창 제목 버전은 1.5
+
+### ui/app.py
+```python
+APP_VERSION = "1.5"
+self.start_var = tk.StringVar(value=f"{now:%Y-%m-%d} 00:00")
+self.end_var = tk.StringVar(value=f"{now:%Y-%m-%d %H:%M}")
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.5 / 기본 조회 시각**
+1. 프로그램을 열면 시작은 오늘 00:00, 종료는 현재 시와 분이다
+2. 종료 오늘을 켜면 종료 시각을 현재 시각으로 맞춘다. 새로고침할 때도 그 시각을 다시 읽는다
+3. 날짜만 직접 적으면 시작은 00:00, 종료는 23:59까지로 본다
+4. 창 제목 버전을 1.5로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.4 / 시간 단위 종료
+<br>
+조회 기간을 시각까지 비교하고, 로그 시각이 2시간 동안 이어지지 않으면 그 시각에서 종료한다. 창 제목 버전은 1.4
+
+### core/check.py
+```python
+QUIET_GAP = timedelta(hours=2)
+```
+
+### ui/app.py
+```python
+APP_VERSION = "1.4"
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.4 / 시간 단위 종료**
+1. 시작과 종료는 `YYYY-MM-DD` 또는 `YYYY-MM-DD HH:MM`으로 입력한다
+ - 날짜만 적으면 시작은 00:00, 종료는 23:59까지로 본다
+2. 로그의 `YYYY-MM-DD HH:MM:SS` 시각으로 FAIL 여부를 가른다
+3. 기간 안에서 다음 로그 시각이 2시간 이상 비면, 비기 직전 시각을 종료로 본다
+ - 마지막 로그 뒤 2시간이 지나도 그 시각에서 종료한다
+ - 2시간 안에 새 로그가 있으면 그 로그까지 이어서 판정한다
+4. 창 제목 버전을 1.4로 올린다. exe에 반영하려면 다시 빌드한다
+5. 화면
+ --Image 참고-- <br>
+<img width="879" height="625" alt="Image" src="이미지 주소" />
+<br>
+---
+
+## Ver 1.3 / 결과자료 업데이트
+<br>
+FAIL 이벤트를 공유 폴더에 남길지는 실행할 때마다 꺼진 상태에서 고른다. 창 제목 버전은 1.3
+
+### ui/app.py
+```python
+APP_VERSION = "1.3"
+self.upload_enabled = tk.BooleanVar(value=False)
+```
+
+```python
+def _sync_upload_inputs(self) -> None:
+    state = "normal" if self.upload_enabled.get() else "disabled"
+    self.upload_dir_entry.configure(state=state)
+    self.upload_dir_button.configure(state=state)
+```
+
+### ui/win_open.py
+```python
+def ask_upload_folder(owner, current: str = "") -> str:
+    """폴더 안의 파일을 보여 주고, 선택한 폴더 경로를 돌려준다."""
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.3 / 결과자료 업데이트**
+1. 결과자료 업데이트는 프로그램을 열 때마다 꺼져 있다. 체크 여부는 다음 실행에 남지 않는다
+2. 꺼져 있으면 경로 입력과 폴더 선택이 어두워지고, FAIL을 공유 폴더에 쓰지 않는다
+3. 켜면 경로 입력과 폴더 선택을 쓸 수 있고, 지금 열린 FAIL부터 그 폴더에 기록한다
+4. 폴더 선택 창은 폴더 안의 파일을 보여 준다. 폴더를 지정하면 그 폴더가 업로드 경로가 된다
+5. 처음 경로는 `\\175.125.86.35\NTmoreShare\SW\20_Project\WATERMETER\12_LOG\AutoAgingAnalzer`
+ - 바꾼 경로는 다음 실행에도 유지된다
+ - 같은 폴더의 같은 FAIL 줄은 다시 올리지 않는다. 폴더를 바꾸면 그 폴더에 한 번 기록한다
+ - 파일 이름은 `FAIL_날짜_시간_로그이름.txt`
+6. 창 제목 버전은 1.3이다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+### 2026-10-27 GitHub Commit
+#### 본 툴을 개발하기 위한 기본 작업 환경과 코드 프레임
+## 작업 환경 설정
+- 개발 환경(Code Editer) Visual Studio Code 또는 Cursor 사용 <br>
+- Python 표준 라이브러리와 tkinter만 사용. 별도 requirements 없음
+- 실행 위치는 `log-analyzer` 폴더. `python main.py`
+- 코드 결과물 확인은 위 명령으로 창을 열어 확인
+- 배포는 PyInstaller로 Windows exe를 만든 뒤 `dist\AutoAgingAnalyzer` 폴더 전체를 전달
+- exe 경로: 사용자디렉토리\AutoAgingAnalyzer\log-analyzer\dist\AutoAgingAnalyzer\AutoAgingAnalyzer.exe
+- 아이콘 파일: `log-analyzer\ntmore.ico`, `log-analyzer\ntmore.png`
+
+
+## Ver 1.3 / 업로드 경로 표시
+<br>
+결과자료 업데이트가 꺼지면 경로 입력과 폴더 선택이 어두워진다. 켜면 경로를 고르고, 폴더 선택 창에서는 그 안의 파일을 본다. 창 제목 버전은 1.3
+
+### ui/app.py
+```python
+APP_VERSION = "1.3"
+```
+
+```python
+def _sync_upload_inputs(self) -> None:
+    state = "normal" if self.upload_enabled.get() else "disabled"
+    self.upload_dir_entry.configure(state=state)
+    self.upload_dir_button.configure(state=state)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.3 / 업로드 경로 표시**
+1. `업로드 경로` 글자를 지운다. 체크박스 옆에 경로 입력과 폴더 선택만 남긴다
+2. 결과자료 업데이트는 실행할 때마다 꺼진 상태로 시작한다. 꺼져 있으면 경로 입력과 폴더 선택이 어두워지고, 켜면 경로를 고르고 FAIL을 업로드한다
+3. 폴더 선택은 그 폴더 안의 파일을 보여 주고, 고른 폴더 자체가 업로드 경로가 된다
+4. 화면이 1.2와 달라져 창 제목 버전을 1.3으로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.2 / 결과자료 업데이트 선택
+<br>
+FAIL 이벤트를 업로드 경로에 남길지 체크박스로 고른다. 기본은 꺼짐. 창 제목 버전은 1.2
+
+### ui/app.py
+```python
+APP_VERSION = "1.2"
+```
+
+```python
+ttk.Checkbutton(
+    upload,
+    text="결과자료 업데이트",
+    variable=self.upload_enabled,
+    command=self._on_upload_toggled,
+).pack(side="left")
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.2 / 결과자료 업데이트 선택**
+1. 업로드 경로 왼쪽에 `결과자료 업데이트` 체크박스를 둔다
+2. 기본은 꺼짐. 꺼져 있으면 FAIL이 있어도 공유 폴더에 쓰지 않는다
+3. 켜면 지금 열린 FAIL부터 지정한 업로드 경로에 기록한다. 선택은 다음 실행에도 유지된다
+4. 화면이 1.1과 달라져 창 제목 버전을 1.2로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+### 2026-10-27 GitHub Commit
+#### 본 툴을 개발하기 위한 기본 작업 환경과 코드 프레임
+## 작업 환경 설정
+- 개발 환경(Code Editer) Visual Studio Code 또는 Cursor 사용 <br>
+- Python 표준 라이브러리와 tkinter만 사용. 별도 requirements 없음
+- 실행 위치는 `log-analyzer` 폴더. `python main.py`
+- 코드 결과물 확인은 위 명령으로 창을 열어 확인
+- 배포는 PyInstaller로 Windows exe를 만든 뒤 `dist\AutoAgingAnalyzer` 폴더 전체를 전달
+- exe 경로: 사용자디렉토리\AutoAgingAnalyzer\log-analyzer\dist\AutoAgingAnalyzer\AutoAgingAnalyzer.exe
+- 아이콘 파일: `log-analyzer\ntmore.ico`, `log-analyzer\ntmore.png`
+
+
+## Ver 1.1 / 업로드 경로 지정
+<br>
+FAIL LOG가 처음 확인되면 화면의 업로드 경로로 이벤트 파일을 올린다. 창 제목 버전은 1.1
+
+### ui/app.py
+```python
+APP_VERSION = "1.1"
+```
+
+```python
+ttk.Label(upload, text="업로드 경로").pack(side="left")
+self.upload_dir_entry = ttk.Entry(upload, textvariable=self.upload_dir_var)
+ttk.Button(upload, text="폴더 선택", command=self._choose_upload_dir).pack(side="left", padx=(8, 0))
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.1 / 업로드 경로 지정**
+1. 조회 기간 아래에 업로드 경로를 둔다. 직접 입력하거나 폴더 선택으로 지정한다
+2. 처음 값은 `\\175.125.86.35\NTmoreShare\SW\20_Project\WATERMETER\12_LOG\AutoAgingAnalzer`
+3. 지정한 경로는 다음 실행에도 유지된다. 기간마다 폴더를 바꾸면 이벤트 파일이 섞이지 않는다
+4. FAIL로 처음 확인된 줄만 그 폴더에 `FAIL_날짜_시간_로그이름.txt`로 기록한다. 같은 줄은 다시 올리지 않는다
+5. 화면이 1.0과 달라져 창 제목 버전을 1.1로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
 ### 2026-10-27 GitHub Commit
 #### 본 툴을 개발하기 위한 기본 작업 환경과 코드 프레임
 ## 작업 환경 설정
@@ -75,6 +346,7 @@ parent = self.file_tree.insert(
 5. 화면
  --Image 참고-- <br>
 <img width="879" height="625" alt="Image" src="https://github.com/user-attachments/assets/4bf9437f-84df-4a10-b168-4e8ef4fc3fc2" />
+6. 이 화면과 판정을 Ver 1.0 기준으로 고정. 창 제목은 `APP_VERSION = "1.0"`
 <br>
 ---
 

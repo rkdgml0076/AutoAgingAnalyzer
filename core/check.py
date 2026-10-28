@@ -1,20 +1,22 @@
-"""FAIL 문구를 찾고, 그 줄의 로그 날짜를 남긴다.
+"""FAIL 문구를 찾고, 그 줄의 로그 시각을 남긴다.
 
 FAIL 문구는 아래 FAIL_RULES만 고치면 된다.
+2시간 동안 새 시각이 없으면 그 시각을 종료로 본다.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import datetime, timedelta
+
+QUIET_GAP = timedelta(hours=2)
 
 
 @dataclass(frozen=True)
 class FailRule:
     name: str
     patterns: tuple[str, ...]
-    excludes: tuple[str, ...] = ()
 
 
 # 이 문구가 로그에 있으면 그 줄은 FAIL이다.
@@ -34,39 +36,84 @@ _STAMP = re.compile(
 @dataclass(frozen=True)
 class Finding:
     name: str
-    status: str
     line_no: int | None
     content: str
-    logged_on: date | None = None
+    logged_at: datetime | None = None
 
 
 @dataclass(frozen=True)
 class Analysis:
     findings: list[Finding]
-    dates: frozenset[date]
+    stamps: tuple[datetime, ...]
 
 
 def analyze(text: str) -> Analysis:
     findings: list[Finding] = []
-    dates: set[date] = set()
-    current: date | None = None
+    stamps: list[datetime] = []
+    current: datetime | None = None
     for line_no, line in enumerate(text.splitlines(), start=1):
         stamp = _STAMP.search(line)
         if stamp:
-            current = date(int(stamp["y"]), int(stamp["mo"]), int(stamp["d"]))
-            dates.add(current)
+            current = datetime(
+                int(stamp["y"]),
+                int(stamp["mo"]),
+                int(stamp["d"]),
+                int(stamp["h"]),
+                int(stamp["m"]),
+                int(stamp["s"]),
+            )
+            stamps.append(current)
         raw = line.rstrip("\r")
         for rule in FAIL_RULES:
-            if any(pattern in raw for pattern in rule.patterns) and not any(
-                item in raw for item in rule.excludes
-            ):
-                findings.append(Finding(rule.name, "FAIL", line_no, raw, current))
-    return Analysis(findings, frozenset(dates))
+            if any(pattern in raw for pattern in rule.patterns):
+                findings.append(Finding(rule.name, line_no, raw, current))
+    return Analysis(findings, tuple(stamps))
 
 
-def fails_in_range(findings: list[Finding], start: date, end: date) -> list[Finding]:
+def active_end(
+    stamps: tuple[datetime, ...] | list[datetime],
+    start: datetime,
+    end_limit: datetime,
+    now: datetime,
+    quiet: timedelta = QUIET_GAP,
+) -> datetime | None:
+    """기간 안에서 2시간 공백이 생기기 전까지를 종료 시각으로 돌려준다."""
+    chosen = [item for item in stamps if start <= item <= end_limit]
+    if not chosen:
+        return None
+    closed = chosen[0]
+    for item in chosen[1:]:
+        if item - closed >= quiet:
+            return closed
+        closed = item
+    horizon = min(now, end_limit)
+    if horizon - closed >= quiet:
+        return closed
+    return horizon
+
+
+def quiet_ended(
+    stamps: tuple[datetime, ...] | list[datetime],
+    start: datetime,
+    end_limit: datetime,
+    now: datetime,
+    quiet: timedelta = QUIET_GAP,
+) -> bool:
+    """2시간 이상 로그가 비어 조회가 끝났으면 True다."""
+    chosen = [item for item in stamps if start <= item <= end_limit]
+    if not chosen:
+        return False
+    closed = chosen[0]
+    for item in chosen[1:]:
+        if item - closed >= quiet:
+            return True
+        closed = item
+    return min(now, end_limit) - closed >= quiet
+
+
+def fails_in_range(findings: list[Finding], start: datetime, end: datetime) -> list[Finding]:
     return [
         item
         for item in findings
-        if item.status == "FAIL" and item.logged_on is not None and start <= item.logged_on <= end
+        if item.logged_at is not None and start <= item.logged_at <= end
     ]

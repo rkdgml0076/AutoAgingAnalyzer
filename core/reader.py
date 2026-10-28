@@ -5,15 +5,15 @@ from __future__ import annotations
 from pathlib import Path
 
 
-def read_text(path: Path) -> tuple[str, str]:
+def read_text(path: Path) -> str:
     data = Path(path).read_bytes()
     if data.startswith(b"\xef\xbb\xbf"):
-        return data.decode("utf-8-sig"), "UTF-8"
+        return data.decode("utf-8-sig")
 
-    for encoding, label in (("utf-8", "UTF-8"), ("cp949", "CP949")):
+    for encoding in ("utf-8", "cp949"):
         try:
-            return data.decode(encoding), label
+            return data.decode(encoding)
         except UnicodeDecodeError:
             continue
 
-    return data.decode("utf-8", errors="replace"), "UTF-8 (일부 대체)"
+    return data.decode("utf-8", errors="replace")
