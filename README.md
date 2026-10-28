@@ -17,6 +17,17 @@
 ### ui/app.py
 ```python
 APP_VERSION = "1.8"
+status.pack(side="bottom", fill="x")
+self._fit_to_work_area()
+```
+
+```python
+def _fit_to_work_area(self) -> None:
+    width = min(client_w, max(self.minsize()[0], work_w - chrome_w))
+    height = min(client_h, max(self.minsize()[1], work_h - chrome_h))
+    x = area.left + max(0, (work_w - width - chrome_w) // 2)
+    y = area.top + max(0, (work_h - height - chrome_h) // 2)
+    self.geometry(f"{int(width)}x{int(height)}+{int(x)}+{int(y)}")
 ```
 
 <br>
@@ -38,6 +49,12 @@ APP_VERSION = "1.8"
 APP_VERSION = "1.7"
 ```
 
+### ui/win_open.py
+```python
+options.value | _FOS_NOCHANGEDIR | _FOS_PICKFOLDERS | _FOS_FORCEFILESYSTEM | _FOS_PATHMUSTEXIST,
+_method(dialog, 18, c_long, c_wchar_p)(dialog, "폴더 선택")
+```
+
 <br>
 
 ### 진행 내용
@@ -53,9 +70,29 @@ APP_VERSION = "1.7"
 <br>
 로그가 2시간 이상 비고 그 전까지 FAIL이 없으면 파일 결과를 N/A로 본다. 창 제목 버전은 1.6
 
+### core/check.py
+```python
+def quiet_ended(
+    stamps: tuple[datetime, ...] | list[datetime],
+    start: datetime,
+    end_limit: datetime,
+    now: datetime,
+    quiet: timedelta = QUIET_GAP,
+) -> bool:
+    if item - closed >= quiet:
+        return True
+    return min(now, end_limit) - closed >= quiet
+```
+
 ### ui/app.py
 ```python
 APP_VERSION = "1.6"
+if (
+    not self.ignore_dates.get()
+    and quiet_ended(item.stamps, self.range_start, self.range_end, datetime.now())
+    and not self._period_fails(item)
+):
+    return "N/A"
 ```
 
 <br>
