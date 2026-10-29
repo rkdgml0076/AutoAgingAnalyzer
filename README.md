@@ -1,3 +1,92 @@
+### 2026-10-29 GitHub Commit
+#### 본 툴을 개발하기 위한 기본 작업 환경과 코드 프레임
+## 작업 환경 설정
+- 개발 환경(Code Editer) Visual Studio Code 또는 Cursor 사용 <br>
+- Python 표준 라이브러리와 tkinter만 사용. 별도 requirements 없음
+- 실행 위치는 `log-analyzer` 폴더. `python main.py`
+- 코드 결과물 확인은 위 명령으로 창을 열어 확인
+- 배포는 PyInstaller로 Windows exe를 만든 뒤 `dist\AutoAgingAnalyzer` 폴더 전체를 전달
+- exe 경로: 사용자디렉토리\AutoAgingAnalyzer\log-analyzer\dist\AutoAgingAnalyzer\AutoAgingAnalyzer.exe
+- 아이콘 파일: `log-analyzer\ntmore.ico`, `log-analyzer\ntmore.png`
+
+
+## Ver 1.11 / 2시간 공백은 FAIL이 있어도 N/A
+<br>
+마지막 로그에서 현재 시각까지 2시간이 넘으면, 그 전에 FAIL이 있어도 파일 결과는 N/A다. 창 제목 버전은 1.11
+
+### ui/app.py
+```python
+APP_VERSION = "1.11"
+if self._quiet_close(item) is not None:
+    return "N/A"
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.11 / 2시간 공백은 FAIL이 있어도 N/A**
+1. 마지막 로그 시각에서 종료 시각까지 2시간이 넘으면 파일 결과는 N/A다
+2. 그 전 Metering FAIL 같은 항목이 있어도 파일 결과는 N/A다. FAIL 줄은 FAIL LOG에 남긴다
+3. 결과자료 업데이트가 켜져 있으면 그 FAIL과 N/A 종료를 같은 `FAIL_LOG_(로그파일명).txt`에 남긴다
+4. 창 제목 버전을 1.11로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.10 / 로그별 FAIL_LOG와 N/A
+<br>
+로그마다 `FAIL_LOG_(로그파일명).txt`에 새 FAIL을 이어 쓰고, 잘 돌다가 2시간 비어 N/A가 되면 그 파일에 같이 남긴다. 창 제목 버전은 1.10
+
+### core/event_log.py
+```python
+def _log_name(label: str) -> str:
+    cleaned = _INVALID.sub("_", label).strip(" .") or "log"
+    return f"FAIL_LOG_({cleaned}).txt"
+```
+
+### ui/app.py
+```python
+APP_VERSION = "1.10"
+return [("N/A", "", stamp, f"2시간 이상 로그가 비어 {stamp}에 종료")]
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.10 / 로그별 FAIL_LOG와 N/A**
+1. 업로드 파일 이름은 `FAIL_LOG_(로그파일명).txt`다. 그 로그의 새 항목은 이 파일 끝에 추가한다
+2. 기간 안에서 로그가 2시간 이상 비고 그 전까지 FAIL이 없으면 N/A 한 줄을 같은 파일에 남긴다
+3. 같은 FAIL, 같은 N/A 종료 시각은 다시 쓰지 않는다
+4. 창 제목 버전을 1.10으로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.9 / FAIL 기록은 한 파일
+<br>
+새로 확인된 FAIL은 업로드 폴더의 `FAIL_LOG.txt` 끝에 이어 쓴다. 창 제목 버전은 1.9
+
+### core/event_log.py
+```python
+_LOG_NAME = "FAIL_LOG.txt"
+target = directory / _LOG_NAME
+_append_text(target, "\n\n".join(block.strip("\n") for block in blocks) + "\n")
+```
+
+### ui/app.py
+```python
+APP_VERSION = "1.9"
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.9 / FAIL 기록은 한 파일**
+1. 결과자료 업데이트를 켜면 새 FAIL을 `FAIL_LOG.txt` 한 파일에 추가한다
+2. 같은 FAIL은 그 파일에 다시 넣지 않는다
+3. 이미 만들어 둔 `FAIL_날짜_시간_로그이름.txt`는 그대로 둔다
+4. 창 제목 버전을 1.9로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
 ### 2026-10-28 GitHub Commit
 #### 본 툴을 개발하기 위한 기본 작업 환경과 코드 프레임
 ## 작업 환경 설정

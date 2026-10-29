@@ -20,7 +20,7 @@ from core.reader import read_text
 from ui.win_open import ask_log_files, ask_upload_folder
 
 APP_NAME = "AutoAgingAnalyzer"
-APP_VERSION = "1.8"
+APP_VERSION = "1.11"
 APP_TITLE = f"{APP_NAME} {APP_VERSION}"
 _AUTO_REFRESH_MS = 30 * 60 * 1000
 
@@ -837,24 +837,10 @@ class LogAnalyzerApp(tk.Tk):
         for item in self.files:
             if item.path.name.startswith("FAIL_") and item.text.lstrip("\ufeff").startswith("확인:"):
                 continue
-            fails = self._period_fails(item)
-            if not fails:
+            rows = self._upload_rows(item)
+            if not rows:
                 continue
-            groups.append(
-                (
-                    self._file_label(item),
-                    str(item.path),
-                    [
-                        (
-                            finding.name,
-                            "" if finding.line_no is None else str(finding.line_no),
-                            "" if finding.logged_at is None else f"{finding.logged_at:%Y-%m-%d %H:%M:%S}",
-                            finding.content,
-                        )
-                        for finding in fails
-                    ],
-                )
-            )
+            groups.append((self._file_label(item), str(item.path), rows))
         if not groups:
             return
         condition = (
@@ -976,6 +962,30 @@ class LogAnalyzerApp(tk.Tk):
     def _enabled_rule_names(self) -> set[str]:
         return {name for name, var in self.rule_vars.items() if var.get()}
 
+    def _upload_rows(self, item: LoadedLog) -> list[tuple[str, str, str, str]]:
+        rows = [
+            (
+                finding.name,
+                "" if finding.line_no is None else str(finding.line_no),
+                "" if finding.logged_at is None else f"{finding.logged_at:%Y-%m-%d %H:%M:%S}",
+                finding.content,
+            )
+            for finding in self._period_fails(item)
+        ]
+        closed = self._quiet_close(item)
+        if closed is None:
+            return rows
+        stamp = f"{closed:%Y-%m-%d %H:%M:%S}"
+        rows.append(("N/A", "", stamp, f"2시간 이상 로그가 비어 {stamp}에 종료"))
+        return rows
+
+    def _quiet_close(self, item: LoadedLog) -> datetime | None:
+        if self.ignore_dates.get() or not quiet_ended(
+            item.stamps, self.range_start, self.range_end, datetime.now()
+        ):
+            return None
+        return self._active_end(item)
+
     def _period_fails(self, item: LoadedLog) -> list[Finding]:
         enabled = self._enabled_rule_names()
         if self.ignore_dates.get():
@@ -991,11 +1001,7 @@ class LogAnalyzerApp(tk.Tk):
     def _file_result(self, item: LoadedLog) -> str:
         if not self.ignore_dates.get() and self._active_end(item) is None:
             return "N/A"
-        if (
-            not self.ignore_dates.get()
-            and quiet_ended(item.stamps, self.range_start, self.range_end, datetime.now())
-            and not self._period_fails(item)
-        ):
+        if self._quiet_close(item) is not None:
             return "N/A"
         if self._period_fails(item):
             return "FAIL"

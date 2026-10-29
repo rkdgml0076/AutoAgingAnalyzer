@@ -69,9 +69,9 @@ def _folder_key(directory: Path | str) -> str:
     return os.path.normcase(normalize_dir(str(directory)))
 
 
-def _safe_name(name: str) -> str:
-    cleaned = _INVALID.sub("_", name).strip(" .")
-    return cleaned or "log"
+def _log_name(label: str) -> str:
+    cleaned = _INVALID.sub("_", label).strip(" .") or "log"
+    return f"FAIL_LOG_({cleaned}).txt"
 
 
 def upload_new_fail_logs(
@@ -82,9 +82,10 @@ def upload_new_fail_logs(
     seen_file: Path | None = None,
     now: datetime | None = None,
 ) -> list[Path]:
-    """이 폴더에 아직 없는 FAIL만 쓴다. groups는 (표시 이름, 전체 경로, FAIL 줄)이다.
+    """로그마다 FAIL_LOG_(로그이름).txt에 아직 없는 항목만 이어 쓴다.
 
-    FAIL 줄은 (항목, 줄 번호, 날짜, 내용)이다.
+    groups는 (표시 이름, 전체 경로, 줄)이다.
+    줄은 (항목, 줄 번호, 날짜, 내용)이다. N/A도 같은 형식이다.
     """
     moment = now or datetime.now()
     record = seen_file or state_path()
@@ -104,20 +105,22 @@ def upload_new_fail_logs(
             if not pending:
                 continue
             directory.mkdir(parents=True, exist_ok=True)
-            target = _new_file(directory, label, moment, len(written))
-            target.write_text(
-                _body(label, source, condition, moment, pending),
-                encoding="utf-8-sig",
-            )
-            written.append(target)
+            target = directory / _log_name(label)
+            _append_text(target, _body(label, source, condition, moment, pending))
             seen.update(key for key, *_rest in pending)
             _save_seen(record, seen)
+            written.append(target)
     return written
 
 
-def _new_file(directory: Path, label: str, moment: datetime, index: int) -> Path:
-    stamp = f"{moment:%Y%m%d_%H%M%S}_{index:02d}"
-    return directory / f"FAIL_{stamp}_{_safe_name(label)}.txt"
+def _append_text(target: Path, text: str) -> None:
+    existed = target.is_file() and target.stat().st_size > 0
+    with target.open("a", encoding="utf-8", newline="\n") as handle:
+        if not existed:
+            handle.write("\ufeff")
+        else:
+            handle.write("\n")
+        handle.write(text)
 
 
 def _body(
