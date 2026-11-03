@@ -32,6 +32,14 @@ _STAMP = re.compile(
     r"(?P<y>\d{4})-(?P<mo>\d{2})-(?P<d>\d{2})[ T](?P<h>\d{2}):(?P<m>\d{2}):(?P<s>\d{2})"
 )
 
+# 결과자료에만 남긴다. 화면의 PASS, FAIL에는 넣지 않는다.
+ACK_WAIT = timedelta(minutes=2)
+_SEND = re.compile(r"AT\+QLWULDATA(?:EX)?(?![A-Z0-9])")
+ACK_GAPS = (
+    ("Server Ack not Recevied", "+NNMI:4,A3011010", re.compile(r"\+NNMI:4,A3011010")),
+    ("Delivert Ack not Recevied", "+QLWULDATASTATUS:4", re.compile(r"\+QLWULDATASTATUS:4(?!\d)")),
+)
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -109,6 +117,74 @@ def quiet_ended(
             return True
         closed = item
     return min(now, end_limit) - closed >= quiet
+
+
+def text_in_effect(text: str, start: datetime | None, end: datetime | None) -> str:
+    """판정에 쓰는 로그만 모은다. start가 None이면 전체, end가 None이면 빈 문자열이다."""
+    if start is None:
+        return text
+    if end is None:
+        return ""
+    kept: list[str] = []
+    current: datetime | None = None
+    for line in text.splitlines():
+        stamp = _STAMP.search(line)
+        if stamp:
+            current = datetime(
+                int(stamp["y"]),
+                int(stamp["mo"]),
+                int(stamp["d"]),
+                int(stamp["h"]),
+                int(stamp["m"]),
+                int(stamp["s"]),
+            )
+        if current is not None and start <= current <= end:
+            kept.append(line.rstrip("\r"))
+    return "\n".join(kept)
+
+
+def _clock(line: str) -> datetime | None:
+    stamp = _STAMP.search(line)
+    if stamp is None:
+        return None
+    return datetime(
+        int(stamp["y"]),
+        int(stamp["mo"]),
+        int(stamp["d"]),
+        int(stamp["h"]),
+        int(stamp["m"]),
+        int(stamp["s"]),
+    )
+
+
+def missing_ack_marks(text: str, horizon: datetime | None) -> tuple[tuple[str, str], ...]:
+    """송신 후 2분이 지난 구간에 기대 문자열이 없으면 (스탬프, 문자열)을 돌려준다.
+
+    AT+QLWULDATAEX 또는 AT+QLWULDATA 시각부터 2분이 지나기 전에는 보지 않는다.
+    """
+    if not text.strip() or horizon is None:
+        return ()
+    rows: list[tuple[datetime, str]] = []
+    current: datetime | None = None
+    for line in text.splitlines():
+        found = _clock(line)
+        if found is not None:
+            current = found
+        if current is None:
+            continue
+        rows.append((current, line.rstrip("\r")))
+    sends = [(index, moment) for index, (moment, line) in enumerate(rows) if _SEND.search(line)]
+    missed: list[tuple[str, str]] = []
+    for name, token, pattern in ACK_GAPS:
+        for index, send_at in sends:
+            if horizon < send_at + ACK_WAIT:
+                continue
+            limit = send_at + ACK_WAIT
+            chunk = "\n".join(line for moment, line in rows[index:] if moment <= limit)
+            if pattern.search(chunk) is None:
+                missed.append((name, token))
+                break
+    return tuple(missed)
 
 
 def fails_in_range(findings: list[Finding], start: datetime, end: datetime) -> list[Finding]:

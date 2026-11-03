@@ -86,6 +86,7 @@ def upload_new_fail_logs(
 
     groups는 (표시 이름, 전체 경로, 줄)이다.
     줄은 (항목, 줄 번호, 날짜, 내용)이다. N/A도 같은 형식이다.
+    파일에는 날짜 칸을 쓰지 않는다. 내용에 같은 시각이 없으면 내용 앞에만 붙인다.
     """
     moment = now or datetime.now()
     record = seen_file or state_path()
@@ -123,6 +124,12 @@ def _append_text(target: Path, text: str) -> None:
         handle.write(text)
 
 
+def _content_time(logged_on: str, content: str) -> str:
+    if logged_on and logged_on not in content:
+        return f"[{logged_on}] {content}"
+    return content
+
+
 def _body(
     label: str,
     source: str,
@@ -137,9 +144,10 @@ def _body(
         f"파일: {label}",
         f"경로: {source}",
         "",
-        "항목\t줄\t날짜\t내용",
+        "항목\t줄\t내용",
     ]
     lines.extend(
-        f"{name}\t{line}\t{logged_on}\t{content}" for _key, name, line, logged_on, content in findings
+        f"{name}\t{line}\t{_content_time(logged_on, content)}"
+        for _key, name, line, logged_on, content in findings
     )
     return "\n".join(lines) + "\n"

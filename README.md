@@ -10,6 +10,316 @@
 - 아이콘 파일: `log-analyzer\ntmore.ico`, `log-analyzer\ntmore.png`
 
 
+## Ver 1.26 / ACK는 송신 후 2분
+<br>
+ACK 없음 스탬프는 AT+QLWULDATAEX 또는 AT+QLWULDATA 이후 2분을 본다. 창 제목 버전은 1.26
+
+### core/check.py
+```python
+ACK_WAIT = timedelta(minutes=2)
+_SEND = re.compile(r"AT\+QLWULDATA(?:EX)?(?![A-Z0-9])")
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.26 / ACK는 송신 후 2분**
+1. `AT+QLWULDATAEX` 또는 `AT+QLWULDATA` 출력 시각부터 2분을 본다
+2. 그 안에 `+NNMI:4,A3011010`이 없으면 `Server Ack not Recevied`, `+QLWULDATASTATUS:4`가 없으면 `Delivert Ack not Recevied`를 결과자료에 한 번 남긴다
+3. 2분이 지나기 전에는 스탬프를 남기지 않는다. 화면의 PASS, FAIL은 그대로다
+4. 창 제목 버전을 1.26으로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.25 / ACK 스탬프는 끝난 주기만
+<br>
+ACK 없음 스탬프는 다음 송신이 시작된 주기만 본다. 창 제목 버전은 1.25
+
+### core/check.py
+```python
+cycles = _SEND.split(text)
+if len(cycles) < 3:
+    return ()
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.25 / ACK 스탬프는 끝난 주기만**
+1. `AT+QLWULDATA` 송신 뒤, 다음 송신이 시작된 구간만 ACK 유무를 본다
+2. 송신이 한 번뿐이거나 아직 다음 송신이 없으면 스탬프를 남기지 않는다
+3. 화면의 PASS, FAIL, N/A와 `[INFO]DELIVERY ACK FAIL`은 그대로다
+4. 창 제목 버전을 1.25로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.24 / ACK 없음 스탬프
+<br>
+결과자료에만 Server Ack, Delivery Ack 없음 스탬프를 남긴다. 화면의 PASS, FAIL은 바꾸지 않는다. 창 제목 버전은 1.24
+
+### core/check.py
+```python
+("Server Ack not Recevied", "+NNMI:4,A3011010")
+("Delivert Ack not Recevied", "+QLWULDATASTATUS:4")
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.24 / ACK 없음 스탬프**
+1. 판정 구간에 `+NNMI:4,A3011010`이 없으면 결과자료에 `Server Ack not Recevied`를 한 번 남긴다
+2. 판정 구간에 `+QLWULDATASTATUS:4`가 없으면 결과자료에 `Delivert Ack not Recevied`를 한 번 남긴다
+3. `[INFO]DELIVERY ACK FAIL`과 화면의 PASS, FAIL, N/A는 그대로다
+4. 창 제목 버전을 1.24로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.23 / 사용 안내의 2시간 기준
+<br>
+사용 안내의 PASS, FAIL, N/A 설명을 판정과 같게 고친다. 창 제목 버전은 1.23
+
+### ui/app.py
+```python
+APP_VERSION = "1.23"
+기준 시각은 종료 시각과 현재 시각 중 더 이른 쪽이다.
+PASS는 기록하지 않는다.
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.23 / 사용 안내의 2시간 기준**
+1. 2시간 공백은 로그 사이와, 마지막 로그부터 기준 시각까지로 안내한다. 기준 시각은 종료와 현재 중 더 이른 쪽이다
+2. 2시간 이상은 N/A로 안내한다. 기간 무시는 PASS 또는 FAIL만 나온다고 안내한다
+3. 결과자료에는 PASS를 기록하지 않는다고 안내한다
+4. 창 제목 버전을 1.23으로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.22 / 최근 24시간
+<br>
+최근 24시간 체크로 판정 구간을 현재 시각 기준 24시간으로 고정한다. 창 제목 버전은 1.22
+
+### ui/app.py
+```python
+APP_VERSION = "1.22"
+text="최근 24시간"
+start = end - timedelta(hours=24)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.22 / 최근 24시간**
+1. `최근 24시간`을 켜면 시작은 현재 시·분의 24시간 전, 종료는 현재 시·분이다. 새로고침마다 다시 계산한다
+2. 화면의 PASS, FAIL, N/A와 결과자료의 FAIL, N/A 기록은 그 구간을 본다
+3. `종료 오늘`은 `현재까지`로, `날짜 무시`는 `기간 무시`로 이름을 바꾼다
+4. 창 제목 버전을 1.22로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.21 / FAIL LOG 시각
+<br>
+결과자료 파일은 내용에 있는 시각을 날짜 칸에 다시 쓰지 않는다. 창 제목 버전은 1.21
+
+### core/event_log.py
+```python
+"항목\t줄\t내용",
+f"{name}\t{line}\t{_content_time(logged_on, content)}"
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.21 / FAIL LOG 시각**
+1. `FAIL_LOG_(로그파일명).txt`에서 날짜 칸을 뺀다
+2. 내용에 같은 시각이 없을 때만 내용 앞에 시각을 한 번 붙인다
+3. 창 제목 버전을 1.21로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.20 / 사용 안내 문체
+<br>
+사용 안내를 업무 기준 문장으로 바꾼다. 창 제목 버전은 1.20
+
+### ui/app.py
+```python
+APP_VERSION = "1.20"
+선택 시 새로고침마다 종료 시각을 현재 시·분으로 갱신한다.
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.20 / 사용 안내 문체**
+1. 사용 안내를 업무 기준 문장으로 바꾼다
+2. 창 제목 버전을 1.20으로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.19 / 사용 안내 제목
+<br>
+사용 안내에서 `#`로 시작하는 대분류만 굵게 표시한다. 창 제목 버전은 1.19
+
+### ui/app.py
+```python
+APP_VERSION = "1.19"
+text.tag_configure("heading", font=(FONT[0], 12, "bold"))
+if line.startswith("# "):
+    text.tag_add("heading", f"{index}.0", f"{index}.end")
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.19 / 사용 안내 제목**
+1. 사용 안내의 `#` 대분류만 굵게 표시한다
+2. 창 제목 버전을 1.19로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.18 / 사용 안내 글자 크기
+<br>
+사용 안내 글자를 12로 키우고, 보이는 비율이 같도록 팝업을 672x552로 키운다. 창 제목 버전은 1.18
+
+### ui/app.py
+```python
+APP_VERSION = "1.18"
+popup.geometry("672x552")
+text = tk.Text(frame, wrap="word", font=(FONT[0], 12), height=18, relief="flat")
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.18 / 사용 안내 글자 크기**
+1. 사용 안내 글자를 10에서 12로 키운다
+2. 한 화면에 보이는 글 비율이 유지되도록 팝업을 672x552로 키운다
+3. 창 제목 버전을 1.18로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.17 / 사용 안내 대분류
+<br>
+사용 안내 대분류 앞에 `#`를 붙인다. 창 제목 버전은 1.17
+
+### ui/app.py
+```python
+APP_VERSION = "1.17"
+# 조회 기간
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.17 / 사용 안내 대분류**
+1. 사용 안내의 대분류 앞에 `#`를 붙인다
+2. 창 제목 버전을 1.17로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.16 / 안내 원 크기
+<br>
+오른쪽 `?` 원과 글자를 더 크게 둔다. 원은 글자보다 여유 있게 키운다. 창 제목 버전은 1.16
+
+### ui/app.py
+```python
+APP_VERSION = "1.16"
+size = 34
+text = mark.create_text(size / 2, size / 2, text="?", fill="#ffffff", font=(FONT[0], 13, "bold"))
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.16 / 안내 원 크기**
+1. 도구 모음 오른쪽 `?` 원을 34픽셀로 키운다
+2. 글자는 13으로 키우고, 원 여백이 글자보다 더 크게 남게 한다
+3. 창 제목 버전을 1.16으로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.15 / 원형 안내 표시
+<br>
+오른쪽 `?`는 사각형이 아니라 파란 원 가운데에 둔다. 창 제목 버전은 1.15
+
+### ui/app.py
+```python
+APP_VERSION = "1.15"
+oval = mark.create_oval(1, 1, size - 2, size - 2, fill="#1a5fb4", outline="#1a5fb4")
+text = mark.create_text(size / 2, size / 2, text="?", fill="#ffffff", font=(FONT[0], 11, "bold"))
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.15 / 원형 안내 표시**
+1. 도구 모음 오른쪽 `?`를 파란 원 안에 둔다
+2. 글자의 세로 위치를 원 가운데로 맞춘다
+3. 창 제목 버전을 1.15로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.14 / 안내 표시 배경
+<br>
+오른쪽 `?`는 파란 배경 위에 흰 글자로 둔다. 창 제목 버전은 1.14
+
+### ui/app.py
+```python
+APP_VERSION = "1.14"
+mark = tk.Label(parent, text="?", fg="#ffffff", bg="#1a5fb4")
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.14 / 안내 표시 배경**
+1. 도구 모음 오른쪽 `?`에 파란 배경을 채운다. 글자는 흰색이다
+2. 마우스를 올리면 배경이 조금 진해지고, 누르면 사용 안내 팝업이 열린다
+3. 창 제목 버전을 1.14로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.13 / 안내 표시
+<br>
+사용 안내는 도구 모음 버튼이 아니라 오른쪽 `?`를 눌러 연다. 창 제목 버전은 1.13
+
+### ui/app.py
+```python
+APP_VERSION = "1.13"
+mark = tk.Label(parent, text="?", font=(FONT[0], 13, "bold"), fg="#1a5fb4", cursor="hand2")
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.13 / 안내 표시**
+1. 도구 모음 오른쪽의 사용 안내 버튼을 `?` 표시로 바꾼다
+2. `?`를 누르면 사용 안내 팝업이 열린다. 마우스를 올리면 사용 안내라고 보인다
+3. 창 제목 버전을 1.13으로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.12 / 사용 안내
+<br>
+도구 모음 오른쪽의 사용 안내를 누르면 조작 기준 팝업이 열린다. 창 제목 버전은 1.12
+
+### ui/app.py
+```python
+APP_VERSION = "1.12"
+ttk.Button(toolbar, text="사용 안내", command=self.show_guide).pack(side="right")
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.12 / 사용 안내**
+1. 도구 모음 오른쪽에 사용 안내 버튼을 둔다
+2. 누르면 조회 기간, 종료 오늘, 2시간 N/A, 결과자료 업데이트, 파일 열기와 새로고침 기준을 팝업으로 보여 준다
+3. 창 제목 버전을 1.12로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
 ## Ver 1.11 / 2시간 공백은 FAIL이 있어도 N/A
 <br>
 마지막 로그에서 현재 시각까지 2시간이 넘으면, 그 전에 FAIL이 있어도 파일 결과는 N/A다. 창 제목 버전은 1.11

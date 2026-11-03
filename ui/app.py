@@ -10,17 +10,26 @@ import sys
 import threading
 import tkinter as tk
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from core.check import FAIL_RULES, Finding, active_end, analyze, fails_in_range, quiet_ended
+from core.check import (
+    FAIL_RULES,
+    Finding,
+    active_end,
+    analyze,
+    fails_in_range,
+    missing_ack_marks,
+    quiet_ended,
+    text_in_effect,
+)
 from core.event_log import load_event_dir, normalize_dir, save_event_dir, upload_new_fail_logs
 from core.reader import read_text
 from ui.win_open import ask_log_files, ask_upload_folder
 
 APP_NAME = "AutoAgingAnalyzer"
-APP_VERSION = "1.11"
+APP_VERSION = "1.26"
 APP_TITLE = f"{APP_NAME} {APP_VERSION}"
 _AUTO_REFRESH_MS = 30 * 60 * 1000
 
@@ -28,6 +37,61 @@ FONT = ("Malgun Gothic", 10)
 PASS_COLOR = "#1b7f3a"
 FAIL_COLOR = "#a12626"
 MISS_COLOR = "#666666"
+
+_GUIDE = """# 조회 기간
+판정 대상은 시작 시각부터 종료 시각까지의 로그로 한다.
+조회 시각 변경 후 새로고침을 실행해야 반영된다.
+날짜만 입력한 경우 시작은 00:00:00, 종료는 23:59:59로 적용한다.
+
+# 현재까지
+선택 시 새로고침마다 종료 시각을 현재 시·분으로 갱신한다.
+종료 시각은 당일 23:59가 아니다.
+시작 시각은 바꾸지 않는다.
+
+# 최근 24시간
+선택 시 시작은 현재 시각의 24시간 전, 종료는 현재 시·분이다.
+새로고침마다 이 구간을 다시 계산한다.
+PASS, FAIL, N/A와 결과자료의 FAIL, N/A 기록은 이 구간을 기준으로 한다.
+기간 무시와 동시에 켜지지 않는다.
+
+# 기간 무시
+조회 기간과 2시간 기준을 적용하지 않는다. 선택된 FAIL 문구가 있으면 FAIL, 없으면 PASS다.
+
+# 결과
+FAIL: 기간 안에 선택된 FAIL이 있고, 로그가 2시간 이상 비지 않은 경우.
+N/A: 기간 안에 로그 시각이 없거나, 로그가 2시간 이상 빈 경우. 비기 전의 FAIL 줄은 FAIL LOG에 남는다.
+PASS: 기간 안에 로그가 있고 선택된 FAIL이 없으며, 로그가 2시간 이상 비지 않은 경우.
+2시간 공백은 연속한 로그 시각 사이와, 마지막 로그 시각부터 기준 시각까지를 본다.
+기준 시각은 종료 시각과 현재 시각 중 더 이른 쪽이다.
+
+# LOG 테스트 사항
+선택된 항목만 FAIL로 집계한다. 선택 변경 시 열린 파일의 판정에 즉시 반영한다.
+
+# 결과자료 업데이트
+선택 시 지정 폴더에 FAIL_LOG_(로그파일명).txt를 이어서 기록한다.
+프로그램 실행 시 본 항목은 해제 상태이다.
+PASS는 기록하지 않는다.
+동일 FAIL과 동일 N/A 종료 시각은 1회만 기록한다.
+FAIL이 있는 경우 해당 줄을 기록하고, 2시간 이상 로그가 없으면 N/A 줄을 뒤에 추가한다.
+FAIL이 없고 2시간 이상 로그가 없으면 N/A 한 줄만 기록한다.
+기간 내 로그가 없어 N/A인 파일은 기록하지 않는다.
+AT+QLWULDATAEX 또는 AT+QLWULDATA 출력 후 2분이 지나도 +NNMI:4,A3011010이 없으면 Server Ack not Recevied를 한 번 남긴다.
+그 2분 안에 +QLWULDATASTATUS:4가 없으면 Delivert Ack not Recevied를 한 번 남긴다.
+2분이 지나기 전에는 스탬프를 남기지 않는다.
+이 두 줄은 화면의 PASS, FAIL을 바꾸지 않는다. [INFO]DELIVERY ACK FAIL 판정은 그대로다.
+
+# 파일 열기, 새로고침, 결과 저장
+파일 열기는 현재 목록 뒤에 파일을 추가한다. 새로고침은 현재 열린 파일만 다시 읽는다.
+열린 파일이 있으면 30분마다 새로고침한다.
+결과 저장은 화면의 PASS, FAIL, N/A를 저장한다. 원본 로그는 복사하지 않는다.
+
+# 선택 삭제, Clear
+화면 목록에서만 제거한다. 디스크의 로그 파일은 삭제하지 않는다.
+Clear는 확인 후 목록 전체를 비운다.
+
+열린 파일 이름 더블클릭 시 해당 로그를 연다.
+우클릭 시 연결 프로그램을 지정한다.
+"""
 
 
 @dataclass
@@ -67,6 +131,9 @@ class LogAnalyzerApp(tk.Tk):
         self._manual_end = f"{now:%Y-%m-%d %H:%M}"
         self.ignore_dates = tk.BooleanVar(value=False)
         self.end_is_today = tk.BooleanVar(value=False)
+        self.last_24h = tk.BooleanVar(value=False)
+        self._saved_start = self.start_var.get()
+        self._saved_end = self.end_var.get()
         self.status_var = tk.StringVar(value="준비")
         self.rule_vars = {rule.name: tk.BooleanVar(value=True) for rule in FAIL_RULES}
         self.upload_dir_var = tk.StringVar(value=load_event_dir())
@@ -156,12 +223,13 @@ class LogAnalyzerApp(tk.Tk):
         period = ttk.Frame(self, padding=(12, 10, 12, 0))
         period.pack(fill="x")
         ttk.Label(period, text="조회 기간").pack(side="left")
-        ttk.Checkbutton(
+        self.ignore_check = ttk.Checkbutton(
             period,
-            text="날짜 무시",
+            text="기간 무시",
             variable=self.ignore_dates,
             command=self._on_ignore_dates_toggled,
-        ).pack(side="left", padx=(12, 0))
+        )
+        self.ignore_check.pack(side="left", padx=(12, 0))
         ttk.Label(period, text="시작").pack(side="left", padx=(12, 4))
         self.start_entry = ttk.Entry(period, textvariable=self.start_var, width=18)
         self.start_entry.pack(side="left")
@@ -170,11 +238,18 @@ class LogAnalyzerApp(tk.Tk):
         self.end_entry.pack(side="left")
         self.end_today_check = ttk.Checkbutton(
             period,
-            text="종료 오늘",
+            text="현재까지",
             variable=self.end_is_today,
             command=self._on_end_today_toggled,
         )
         self.end_today_check.pack(side="left", padx=(8, 0))
+        self.last_24h_check = ttk.Checkbutton(
+            period,
+            text="최근 24시간",
+            variable=self.last_24h,
+            command=self._on_last_24h_toggled,
+        )
+        self.last_24h_check.pack(side="left", padx=(8, 0))
         ttk.Label(period, text="YYYY-MM-DD HH:MM").pack(side="left", padx=(8, 0))
 
         upload = ttk.Frame(self, padding=(12, 8, 12, 0))
@@ -209,6 +284,7 @@ class LogAnalyzerApp(tk.Tk):
         ttk.Button(toolbar, text="파일 열기", command=self.open_file).pack(side="left")
         ttk.Button(toolbar, text="새로고침", command=self.refresh_files).pack(side="left", padx=(12, 0))
         ttk.Button(toolbar, text="결과 저장", command=self.save_results).pack(side="left", padx=(12, 0))
+        self._add_guide_mark(toolbar)
 
         loaded_frame = ttk.Frame(self, padding=(12, 4, 12, 4))
         loaded_frame.pack(fill="x")
@@ -286,6 +362,122 @@ class LogAnalyzerApp(tk.Tk):
         self.file_tree.bind("<<TreeviewSelect>>", self._on_file_selected)
         self.file_tree.bind("<Control-c>", self._copy_fail_log)
         self.file_tree.bind("<Control-C>", self._copy_fail_log)
+
+    def _circle_photo(self, size: int, fill: str, surface: str) -> tk.PhotoImage:
+        image = tk.PhotoImage(width=size, height=size)
+        fill_rgb = self.winfo_rgb(fill)
+        surface_rgb = self.winfo_rgb(surface)
+        center = size / 2
+        radius = size / 2 - 0.75
+        rows = []
+        for y in range(size):
+            row = []
+            for x in range(size):
+                distance = ((x + 0.5 - center) ** 2 + (y + 0.5 - center) ** 2) ** 0.5
+                cover = max(0.0, min(1.0, radius - distance + 0.65))
+                color = tuple(
+                    round((fill_rgb[channel] * cover + surface_rgb[channel] * (1 - cover)) * 255 / 65535)
+                    for channel in range(3)
+                )
+                row.append(f"#{color[0]:02x}{color[1]:02x}{color[2]:02x}")
+            rows.append("{" + " ".join(row) + "}")
+        image.put(" ".join(rows))
+        return image
+
+    def _add_guide_mark(self, parent: ttk.Frame) -> None:
+        size = 34
+        surface = ttk.Style(parent).lookup("TFrame", "background") or self.cget("bg")
+        normal = self._circle_photo(size, "#1a5fb4", surface)
+        hover = self._circle_photo(size, "#154a8a", surface)
+        self._guide_photos = (normal, hover)
+        mark = tk.Canvas(
+            parent,
+            width=size,
+            height=size,
+            highlightthickness=0,
+            borderwidth=0,
+            bg=surface,
+            cursor="hand2",
+        )
+        mark.pack(side="right", padx=(8, 2))
+        circle = mark.create_image(size / 2, size / 2, image=normal)
+        text = mark.create_text(
+            size / 2,
+            size / 2,
+            text="?",
+            fill="#ffffff",
+            font=(FONT[0], 13, "bold"),
+        )
+        center = size / 2
+        box = mark.bbox(text)
+        if box:
+            mark.move(
+                text,
+                center - (box[0] + box[2]) / 2,
+                center - (box[1] + box[3]) / 2 - 1,
+            )
+        mark.bind("<Button-1>", lambda _event: self.show_guide())
+        tip: dict[str, tk.Toplevel | None] = {"win": None}
+
+        def show_tip(_event: object) -> None:
+            mark.itemconfigure(circle, image=hover)
+            if tip["win"] is not None:
+                return
+            win = tk.Toplevel(mark)
+            win.overrideredirect(True)
+            win.attributes("-topmost", True)
+            tk.Label(
+                win,
+                text="사용 안내",
+                font=FONT,
+                bg="#fff8dc",
+                relief="solid",
+                borderwidth=1,
+                padx=6,
+                pady=2,
+            ).pack()
+            win.update_idletasks()
+            win.geometry(f"+{mark.winfo_rootx()}+{mark.winfo_rooty() + mark.winfo_height() + 4}")
+            tip["win"] = win
+
+        def hide_tip(_event: object) -> None:
+            mark.itemconfigure(circle, image=normal)
+            win = tip["win"]
+            tip["win"] = None
+            if win is not None:
+                win.destroy()
+
+        mark.bind("<Enter>", show_tip)
+        mark.bind("<Leave>", hide_tip)
+
+    def show_guide(self) -> None:
+        current = getattr(self, "_guide_window", None)
+        if current is not None and current.winfo_exists():
+            current.lift()
+            current.focus_set()
+            return
+        popup = tk.Toplevel(self)
+        self._guide_window = popup
+        popup.title("사용 안내")
+        popup.transient(self)
+        popup.geometry("672x552")
+        popup.minsize(504, 336)
+        frame = ttk.Frame(popup, padding=12)
+        frame.pack(fill="both", expand=True)
+        text = tk.Text(frame, wrap="word", font=(FONT[0], 12), height=18, relief="flat")
+        scroll = ttk.Scrollbar(frame, command=text.yview)
+        text.configure(yscrollcommand=scroll.set)
+        text.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+        text.tag_configure("heading", font=(FONT[0], 12, "bold"))
+        text.insert("1.0", _GUIDE)
+        for index, line in enumerate(_GUIDE.splitlines(), start=1):
+            if line.startswith("# "):
+                text.tag_add("heading", f"{index}.0", f"{index}.end")
+        text.configure(state="disabled")
+        ttk.Button(popup, text="닫기", command=popup.destroy).pack(pady=(0, 12))
+        popup.bind("<Escape>", lambda _event: popup.destroy())
+        popup.focus_set()
 
     def _fit_to_work_area(self) -> None:
         self.update_idletasks()
@@ -470,11 +662,7 @@ class LogAnalyzerApp(tk.Tk):
         self._show_message(f"저장했습니다 · {path}")
 
     def _write_results(self, path: Path) -> None:
-        condition = (
-            "날짜 무시"
-            if self.ignore_dates.get()
-            else self._range_text()
-        )
+        condition = self._condition_text()
         tests = ", ".join(name for name, var in self.rule_vars.items() if var.get())
         rows = []
         fail_groups = []
@@ -790,7 +978,9 @@ class LogAnalyzerApp(tk.Tk):
             return
         results = [self._file_result(item) for item in self.files]
         if self.ignore_dates.get():
-            prefix = "날짜 무시 · "
+            prefix = "기간 무시 · "
+        elif self.last_24h.get():
+            prefix = f"최근 24시간 · {self._range_text()} · "
         else:
             prefix = f"{self._range_text()} · "
         self.status_var.set(prefix)
@@ -843,11 +1033,7 @@ class LogAnalyzerApp(tk.Tk):
             groups.append((self._file_label(item), str(item.path), rows))
         if not groups:
             return
-        condition = (
-            "날짜 무시"
-            if self.ignore_dates.get()
-            else self._range_text()
-        )
+        condition = self._condition_text()
         directory = self.upload_dir_var.get().strip()
         if not directory:
             self._note_upload_error("업로드 경로를 입력하세요.")
@@ -877,6 +1063,13 @@ class LogAnalyzerApp(tk.Tk):
         self._upload_error = message
         messagebox.showerror(APP_TITLE, f"FAIL 이벤트를 공유 폴더에 업로드하지 못했습니다.\n{message}")
 
+    def _condition_text(self) -> str:
+        if self.ignore_dates.get():
+            return "기간 무시"
+        if self.last_24h.get():
+            return f"최근 24시간 · {self._range_text()}"
+        return self._range_text()
+
     def _range_text(self) -> str:
         return f"{self.range_start:%Y-%m-%d %H:%M} ~ {self.range_end:%Y-%m-%d %H:%M}"
 
@@ -893,6 +1086,12 @@ class LogAnalyzerApp(tk.Tk):
         raise ValueError
 
     def _read_range(self) -> tuple[datetime, datetime] | None:
+        if self.last_24h.get():
+            end = datetime.now().replace(second=0, microsecond=0)
+            start = end - timedelta(hours=24)
+            self.start_var.set(f"{start:%Y-%m-%d %H:%M}")
+            self.end_var.set(f"{end:%Y-%m-%d %H:%M}")
+            return start, end
         if self.end_is_today.get():
             self.end_var.set(f"{datetime.now():%Y-%m-%d %H:%M}")
         try:
@@ -910,6 +1109,11 @@ class LogAnalyzerApp(tk.Tk):
         self._redraw_results()
 
     def _on_ignore_dates_toggled(self) -> None:
+        if self.ignore_dates.get() and self.last_24h.get():
+            self.last_24h.set(False)
+            self.start_var.set(self._saved_start)
+            self.end_var.set(self._saved_end)
+            self._manual_end = self._saved_end
         self._sync_date_inputs()
         if not self.ignore_dates.get():
             period = self._read_range()
@@ -938,8 +1142,30 @@ class LogAnalyzerApp(tk.Tk):
         self.range_start, self.range_end = period
         self._redraw_results()
 
+    def _on_last_24h_toggled(self) -> None:
+        if self.last_24h.get():
+            self._saved_start = self.start_var.get()
+            self._saved_end = self._manual_end if self.end_is_today.get() else self.end_var.get()
+            self.ignore_dates.set(False)
+            self.end_is_today.set(False)
+        else:
+            self.start_var.set(self._saved_start)
+            self.end_var.set(self._saved_end)
+            self._manual_end = self._saved_end
+        self._sync_date_inputs()
+        period = self._read_range()
+        if period is None:
+            self.last_24h.set(False)
+            self.start_var.set(self._saved_start)
+            self.end_var.set(self._saved_end)
+            self._manual_end = self._saved_end
+            self._sync_date_inputs()
+            return
+        self.range_start, self.range_end = period
+        self._redraw_results()
+
     def _sync_date_inputs(self) -> None:
-        use_period = not self.ignore_dates.get()
+        use_period = not self.ignore_dates.get() and not self.last_24h.get()
         lock_end = self.end_is_today.get()
         self.start_entry.configure(state="normal" if use_period else "disabled")
         self.end_entry.configure(state="normal" if use_period and not lock_end else "disabled")
@@ -973,11 +1199,29 @@ class LogAnalyzerApp(tk.Tk):
             for finding in self._period_fails(item)
         ]
         closed = self._quiet_close(item)
-        if closed is None:
-            return rows
-        stamp = f"{closed:%Y-%m-%d %H:%M:%S}"
-        rows.append(("N/A", "", stamp, f"2시간 이상 로그가 비어 {stamp}에 종료"))
+        if closed is not None:
+            stamp = f"{closed:%Y-%m-%d %H:%M:%S}"
+            rows.append(("N/A", "", stamp, f"2시간 이상 로그가 비어 {stamp}에 종료"))
+        rows.extend(self._ack_gap_rows(item))
         return rows
+
+    def _ack_gap_rows(self, item: LoadedLog) -> list[tuple[str, str, str, str]]:
+        if self.ignore_dates.get():
+            scoped = text_in_effect(item.text, None, None)
+            horizon: datetime | None = datetime.now()
+        else:
+            end = self._active_end(item)
+            scoped = text_in_effect(item.text, self.range_start, end)
+            if end is None:
+                horizon = None
+            elif self._quiet_close(item) is not None:
+                horizon = end + timedelta(minutes=2)
+            else:
+                horizon = end
+        return [
+            (name, "", "", f"{token} 없음")
+            for name, token in missing_ack_marks(scoped, horizon)
+        ]
 
     def _quiet_close(self, item: LoadedLog) -> datetime | None:
         if self.ignore_dates.get() or not quiet_ended(
