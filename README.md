@@ -1,3 +1,67 @@
+### 2026-11-03 GitHub Commit
+
+## Ver 1.29 / 결과자료는 경로를 고른 뒤
+<br>
+이번 실행에서 폴더를 고르거나 경로를 고친 뒤에만 결과자료를 기록한다. 창 제목 버전은 1.29
+
+### ui/app.py
+```python
+APP_VERSION = "1.29"
+self._upload_dir_confirmed = False
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.29 / 결과자료는 경로를 고른 뒤**
+1. 결과자료 경로는 체크 전에도 고친다
+2. 지난번에 저장된 경로만으로는 기록하지 않는다
+3. 이번 실행에서 폴더를 고르거나 경로를 고치면 그때 기록한다
+4. 창 제목 버전을 1.29로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.28 / 결과자료 경로는 체크 전
+<br>
+결과자료 폴더는 체크하기 전에 지정한다. 창 제목 버전은 1.28
+
+### ui/app.py
+```python
+APP_VERSION = "1.28"
+ttk.Button(upload, text="폴더 선택", command=self._choose_upload_dir)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.28 / 결과자료 경로는 체크 전**
+1. 결과자료 업데이트는 꺼진 상태에서도 경로를 고친다
+2. 체크하면 그때 적혀 있는 폴더로 기록한다
+3. 창 제목 버전을 1.28로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.27 / 체크는 바로 반영
+<br>
+체크를 바꾸면 칸은 바로 바뀌고, 긴 로그를 다시 읽는 일은 클릭 밖에서 한 번만 한다. 창 제목 버전은 1.27
+
+### ui/app.py
+```python
+APP_VERSION = "1.27"
+self._redraw_job = self.after(50, self._redraw_results)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.27 / 체크는 바로 반영**
+1. 체크를 누르면 칸만 바로 바꾸고, 목록 다시 그리기는 클릭이 끝난 뒤 한 번만 한다
+2. 결과자료의 FAIL, N/A, ACK 검사는 화면 클릭 밖에서 돌린다
+3. FAIL LOG 칸 너비를 줄마다 다시 재지 않는다. 긴 줄은 가로 스크롤로 본다
+4. 창 제목 버전을 1.27로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
 ### 2026-10-29 GitHub Commit
 #### 본 툴을 개발하기 위한 기본 작업 환경과 코드 프레임
 ## 작업 환경 설정
@@ -8,7 +72,6 @@
 - 배포는 PyInstaller로 Windows exe를 만든 뒤 `dist\AutoAgingAnalyzer` 폴더 전체를 전달
 - exe 경로: 사용자디렉토리\AutoAgingAnalyzer\log-analyzer\dist\AutoAgingAnalyzer\AutoAgingAnalyzer.exe
 - 아이콘 파일: `log-analyzer\ntmore.ico`, `log-analyzer\ntmore.png`
-
 
 ## Ver 1.26 / ACK는 송신 후 2분
 <br>

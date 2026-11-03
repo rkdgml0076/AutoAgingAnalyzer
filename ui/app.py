@@ -19,17 +19,16 @@ from core.check import (
     Finding,
     active_end,
     analyze,
+    collect_upload_rows,
     fails_in_range,
-    missing_ack_marks,
     quiet_ended,
-    text_in_effect,
 )
 from core.event_log import load_event_dir, normalize_dir, save_event_dir, upload_new_fail_logs
 from core.reader import read_text
 from ui.win_open import ask_log_files, ask_upload_folder
 
 APP_NAME = "AutoAgingAnalyzer"
-APP_VERSION = "1.26"
+APP_VERSION = "1.29"
 APP_TITLE = f"{APP_NAME} {APP_VERSION}"
 _AUTO_REFRESH_MS = 30 * 60 * 1000
 
@@ -39,58 +38,54 @@ FAIL_COLOR = "#a12626"
 MISS_COLOR = "#666666"
 
 _GUIDE = """# 조회 기간
-판정 대상은 시작 시각부터 종료 시각까지의 로그로 한다.
-조회 시각 변경 후 새로고침을 실행해야 반영된다.
-날짜만 입력한 경우 시작은 00:00:00, 종료는 23:59:59로 적용한다.
+판정 대상은 시작 시각부터 종료 시각까지의 로그를 기준으로 합니다.
+조회 시각 변경 후 새로고침을 실행해야 반영됩니다.
+날짜만 입력한 경우 시작은 00:00:00, 종료는 23:59:59로 적용합니다.
 
 # 현재까지
-선택 시 새로고침마다 종료 시각을 현재 시·분으로 갱신한다.
-종료 시각은 당일 23:59가 아니다.
-시작 시각은 바꾸지 않는다.
+선택 시 새로고침마다 종료 시각을 현재 시·분으로 갱신합니다.
+종료 시각은 당일 23:59가 아닙니다.
+시작 시각은 바꾸지 않습니다.
 
 # 최근 24시간
-선택 시 시작은 현재 시각의 24시간 전, 종료는 현재 시·분이다.
-새로고침마다 이 구간을 다시 계산한다.
-PASS, FAIL, N/A와 결과자료의 FAIL, N/A 기록은 이 구간을 기준으로 한다.
-기간 무시와 동시에 켜지지 않는다.
+선택 시 시작은 현재 시각의 24시간 전, 종료는 현재 시각을 기준으로 합니다.
+새로고침마다 이 구간을 다시 계산합니다.
+PASS, FAIL, N/A와 결과자료의 FAIL, N/A 기록은 이 구간을 기준으로 합니다.
+기간 무시와 동시에 켜지지 않습니다.
 
 # 기간 무시
-조회 기간과 2시간 기준을 적용하지 않는다. 선택된 FAIL 문구가 있으면 FAIL, 없으면 PASS다.
+조회 기간과 2시간 기준을 적용하지 않습니다. 선택된 FAIL 문구가 있으면 FAIL, 없으면 PASS입니다.
 
 # 결과
-FAIL: 기간 안에 선택된 FAIL이 있고, 로그가 2시간 이상 비지 않은 경우.
-N/A: 기간 안에 로그 시각이 없거나, 로그가 2시간 이상 빈 경우. 비기 전의 FAIL 줄은 FAIL LOG에 남는다.
-PASS: 기간 안에 로그가 있고 선택된 FAIL이 없으며, 로그가 2시간 이상 비지 않은 경우.
-2시간 공백은 연속한 로그 시각 사이와, 마지막 로그 시각부터 기준 시각까지를 본다.
-기준 시각은 종료 시각과 현재 시각 중 더 이른 쪽이다.
+FAIL: 기간 안에 선택된 FAIL이 있고, 로그가 2시간 이상 비지 않은 경우입니다.
+N/A: 기간 안에 로그 시각이 없거나, 로그가 2시간 이상 빈 경우입니다. 비기 전의 FAIL 항목은 FAIL LOG에 남습니다.
+PASS: 기간 안에 로그가 있고 선택된 FAIL이 없으며, 로그가 2시간 이상 비지 않은 경우입니다.
 
 # LOG 테스트 사항
-선택된 항목만 FAIL로 집계한다. 선택 변경 시 열린 파일의 판정에 즉시 반영한다.
+선택된 항목만 FAIL로 집계합니다. 선택 변경 시 열린 파일의 판정에 즉시 반영합니다.
 
 # 결과자료 업데이트
-선택 시 지정 폴더에 FAIL_LOG_(로그파일명).txt를 이어서 기록한다.
-프로그램 실행 시 본 항목은 해제 상태이다.
-PASS는 기록하지 않는다.
-동일 FAIL과 동일 N/A 종료 시각은 1회만 기록한다.
-FAIL이 있는 경우 해당 줄을 기록하고, 2시간 이상 로그가 없으면 N/A 줄을 뒤에 추가한다.
-FAIL이 없고 2시간 이상 로그가 없으면 N/A 한 줄만 기록한다.
-기간 내 로그가 없어 N/A인 파일은 기록하지 않는다.
-AT+QLWULDATAEX 또는 AT+QLWULDATA 출력 후 2분이 지나도 +NNMI:4,A3011010이 없으면 Server Ack not Recevied를 한 번 남긴다.
-그 2분 안에 +QLWULDATASTATUS:4가 없으면 Delivert Ack not Recevied를 한 번 남긴다.
-2분이 지나기 전에는 스탬프를 남기지 않는다.
-이 두 줄은 화면의 PASS, FAIL을 바꾸지 않는다. [INFO]DELIVERY ACK FAIL 판정은 그대로다.
+경로는 체크 전에 지정합니다. 이번 실행에서 폴더를 고르거나 경로를 지정한 뒤에만 FAIL_LOG_(로그파일명).txt를 기록합니다.
+지난번에 저장된 경로만으로는 기록하지 않습니다. 프로그램 실행 시 본 항목은 해제 상태입니다.
+PASS는 기록하지 않습니다.
+동일 FAIL과 동일 N/A 종료 시각은 1회만 기록합니다.
+FAIL이 있는 경우 해당 항목을 기록하고, 2시간 이상 로그가 없으면 N/A 항목을 뒤에 추가합니다.
+FAIL이 없고 2시간 이상 로그가 없으면 N/A 항목만 기록합니다.
+기간 내 로그가 없어 N/A인 파일은 기록하지 않습니다.
+AT+QLWULDATAEX 또는 AT+QLWULDATA 출력 후 2분이 지나도 +NNMI:4,A3011010이 없으면 Server Ack not Recevied를 한 번 남깁니다.
+그 2분 안에 +QLWULDATASTATUS:4가 없으면 Delivert Ack not Recevied를 한 번 남깁니다.
 
 # 파일 열기, 새로고침, 결과 저장
-파일 열기는 현재 목록 뒤에 파일을 추가한다. 새로고침은 현재 열린 파일만 다시 읽는다.
-열린 파일이 있으면 30분마다 새로고침한다.
-결과 저장은 화면의 PASS, FAIL, N/A를 저장한다. 원본 로그는 복사하지 않는다.
+파일 열기는 현재 목록 뒤에 파일을 추가합니다. 새로고침은 현재 열린 파일만 다시 읽습니다.
+열린 파일이 있으면 30분마다 새로고침합니다.
+결과 저장은 화면의 PASS, FAIL, N/A를 저장합니다. 원본 로그는 복사하지 않습니다.
 
 # 선택 삭제, Clear
-화면 목록에서만 제거한다. 디스크의 로그 파일은 삭제하지 않는다.
-Clear는 확인 후 목록 전체를 비운다.
+화면 목록에서만 제거합니다. 디스크의 로그 파일은 삭제하지 않습니다.
+Clear는 확인 후 목록 전체를 비웁니다.
 
-열린 파일 이름 더블클릭 시 해당 로그를 연다.
-우클릭 시 연결 프로그램을 지정한다.
+열린 파일 이름 더블클릭 시 해당 로그를 엽니다.
+우클릭 시 연결 프로그램을 지정합니다.
 """
 
 
@@ -136,7 +131,10 @@ class LogAnalyzerApp(tk.Tk):
         self._saved_end = self.end_var.get()
         self.status_var = tk.StringVar(value="준비")
         self.rule_vars = {rule.name: tk.BooleanVar(value=True) for rule in FAIL_RULES}
-        self.upload_dir_var = tk.StringVar(value=load_event_dir())
+        remembered = normalize_dir(load_event_dir())
+        self.upload_dir_var = tk.StringVar(value=remembered)
+        self._upload_dir_seen = remembered
+        self._upload_dir_confirmed = False
         self.upload_enabled = tk.BooleanVar(value=False)
         self._syncing_files = False
         self._load_generation = 0
@@ -145,6 +143,7 @@ class LogAnalyzerApp(tk.Tk):
         self._load_queue: queue.Queue = queue.Queue()
         self._upload_error = ""
         self._auto_refresh_job: str | None = None
+        self._redraw_job: str | None = None
 
         self._build()
         self.bind("<Control-o>", lambda _event: self.open_file())
@@ -266,7 +265,6 @@ class LogAnalyzerApp(tk.Tk):
         self.upload_dir_entry.bind("<Return>", self._store_upload_dir)
         self.upload_dir_button = ttk.Button(upload, text="폴더 선택", command=self._choose_upload_dir)
         self.upload_dir_button.pack(side="left", padx=(8, 0))
-        self._sync_upload_inputs()
 
         tests = ttk.Frame(self, padding=(12, 8, 12, 0))
         tests.pack(fill="x")
@@ -747,6 +745,9 @@ class LogAnalyzerApp(tk.Tk):
         if self._auto_refresh_job is not None:
             self.after_cancel(self._auto_refresh_job)
             self._auto_refresh_job = None
+        if self._redraw_job is not None:
+            self.after_cancel(self._redraw_job)
+            self._redraw_job = None
         super().destroy()
 
     def _delete_selected_file(self, _event: object = None) -> str:
@@ -800,7 +801,7 @@ class LogAnalyzerApp(tk.Tk):
                 values=(result, self._file_label(item)),
                 tags=("NA" if result == "N/A" else result,),
             )
-        self._fit_column(self.file_list, "path", 760)
+        self.file_list.column("path", width=760, stretch=False)
 
     def _fill_file_tree(self) -> None:
         self.file_tree.delete(*self.file_tree.get_children())
@@ -826,8 +827,6 @@ class LogAnalyzerApp(tk.Tk):
                     values=(finding.name, line, finding.content),
                     tags=("FAIL",),
                 )
-        self._fit_column(self.file_tree, "content", 520, per_char=12)
-        self._fit_column(self.file_tree, "item", 180)
 
     def _first_result_iid(self) -> str:
         for file_index, item in enumerate(self.files):
@@ -956,16 +955,6 @@ class LogAnalyzerApp(tk.Tk):
         self.file_list.see(iid)
         self._syncing_files = False
 
-    def _fit_column(self, tree: ttk.Treeview, column: str, minimum: int, per_char: int = 8) -> None:
-        width = minimum
-        pending = list(tree.get_children())
-        while pending:
-            iid = pending.pop(0)
-            pending.extend(tree.get_children(iid))
-            text = tree.set(iid, column)
-            width = max(width, min(len(text) * per_char + 40, 16000))
-        tree.column(column, width=width, stretch=False)
-
     def _show_message(self, text: str) -> None:
         self.pass_status.pack_forget()
         self.fail_status.pack_forget()
@@ -995,7 +984,17 @@ class LogAnalyzerApp(tk.Tk):
         normalized = normalize_dir(self.upload_dir_var.get())
         if normalized != self.upload_dir_var.get():
             self.upload_dir_var.set(normalized)
+        changed = normalized != self._upload_dir_seen
         save_event_dir(normalized)
+        if not changed:
+            return
+        self._upload_dir_seen = normalized
+        if not normalized:
+            self._upload_dir_confirmed = False
+            if self.upload_enabled.get():
+                self._note_upload_path()
+            return
+        self._accept_upload_dir()
 
     def _choose_upload_dir(self) -> None:
         current = self.upload_dir_var.get().strip()
@@ -1008,41 +1007,76 @@ class LogAnalyzerApp(tk.Tk):
         normalized = normalize_dir(selected)
         self.upload_dir_var.set(normalized)
         save_event_dir(normalized)
+        self._upload_dir_seen = normalized
+        self._accept_upload_dir()
 
-    def _on_upload_toggled(self) -> None:
-        self._store_upload_dir()
-        self._sync_upload_inputs()
+    def _accept_upload_dir(self) -> None:
+        self._upload_dir_confirmed = True
+        self._clear_upload_path_note()
         if self.upload_enabled.get():
             self._queue_fail_upload()
 
-    def _sync_upload_inputs(self) -> None:
-        state = "normal" if self.upload_enabled.get() else "disabled"
-        self.upload_dir_entry.configure(state=state)
-        self.upload_dir_button.configure(state=state)
+    def _on_upload_toggled(self) -> None:
+        if self.upload_enabled.get():
+            self._queue_fail_upload()
+        else:
+            self._clear_upload_path_note()
 
     def _queue_fail_upload(self) -> None:
         if not self.upload_enabled.get():
             return
-        groups = []
+        if not self._upload_dir_confirmed:
+            self._note_upload_path()
+            return
+        directory = self.upload_dir_var.get().strip()
+        if not directory:
+            self.after(0, lambda: self._note_upload_error("업로드 경로를 입력하세요."))
+            return
+        self._store_upload_dir()
+        ignore = self.ignore_dates.get()
+        start = self.range_start
+        end_limit = self.range_end
+        now = datetime.now()
+        enabled = self._enabled_rule_names()
+        condition = self._condition_text()
+        payloads = []
         for item in self.files:
             if item.path.name.startswith("FAIL_") and item.text.lstrip("\ufeff").startswith("확인:"):
                 continue
-            rows = self._upload_rows(item)
-            if not rows:
-                continue
-            groups.append((self._file_label(item), str(item.path), rows))
-        if not groups:
+            payloads.append(
+                (self._file_label(item), str(item.path), item.text, item.findings, item.stamps)
+            )
+        if not payloads:
             return
-        condition = self._condition_text()
-        directory = self.upload_dir_var.get().strip()
-        if not directory:
-            self._note_upload_error("업로드 경로를 입력하세요.")
-            return
-        self._store_upload_dir()
 
-        def work(pending=groups, current=condition, folder=directory) -> None:
+        def work(
+            pending=payloads,
+            current=condition,
+            folder=directory,
+            use_ignore=ignore,
+            range_start=start,
+            range_end=end_limit,
+            moment=now,
+            names=enabled,
+        ) -> None:
+            groups = []
+            for label, source, text, findings, stamps in pending:
+                rows = collect_upload_rows(
+                    text,
+                    findings,
+                    stamps,
+                    ignore=use_ignore,
+                    start=range_start,
+                    end_limit=range_end,
+                    now=moment,
+                    enabled=names,
+                )
+                if rows:
+                    groups.append((label, source, rows))
+            if not groups:
+                return
             try:
-                written = upload_new_fail_logs(pending, condition=current, directory=Path(folder))
+                written = upload_new_fail_logs(groups, condition=current, directory=Path(folder))
             except OSError as exc:
                 self.after(0, lambda message=str(exc): self._note_upload_error(message))
                 return
@@ -1050,6 +1084,25 @@ class LogAnalyzerApp(tk.Tk):
                 self.after(0, lambda count=len(written): self._note_upload(count))
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _note_upload_path(self) -> None:
+        note = "결과자료 경로를 지정하세요."
+        current = self.status_var.get()
+        if note in current:
+            return
+        if current in ("", "준비"):
+            self.status_var.set(note)
+            return
+        joiner = "" if current.endswith(" ") else " · "
+        self.status_var.set(f"{current}{joiner}{note}")
+
+    def _clear_upload_path_note(self) -> None:
+        note = "결과자료 경로를 지정하세요."
+        current = self.status_var.get()
+        if note not in current:
+            return
+        cleaned = current.replace(f" · {note}", "").replace(note, "").strip()
+        self.status_var.set(cleaned or "준비")
 
     def _note_upload(self, count: int) -> None:
         current = self.status_var.get()
@@ -1106,7 +1159,7 @@ class LogAnalyzerApp(tk.Tk):
         return start, end
 
     def _on_rule_toggled(self) -> None:
-        self._redraw_results()
+        self._schedule_redraw()
 
     def _on_ignore_dates_toggled(self) -> None:
         if self.ignore_dates.get() and self.last_24h.get():
@@ -1122,7 +1175,7 @@ class LogAnalyzerApp(tk.Tk):
                 self._sync_date_inputs()
                 return
             self.range_start, self.range_end = period
-        self._redraw_results()
+        self._schedule_redraw()
 
     def _on_end_today_toggled(self) -> None:
         if self.end_is_today.get():
@@ -1140,7 +1193,7 @@ class LogAnalyzerApp(tk.Tk):
             self._sync_date_inputs()
             return
         self.range_start, self.range_end = period
-        self._redraw_results()
+        self._schedule_redraw()
 
     def _on_last_24h_toggled(self) -> None:
         if self.last_24h.get():
@@ -1162,7 +1215,7 @@ class LogAnalyzerApp(tk.Tk):
             self._sync_date_inputs()
             return
         self.range_start, self.range_end = period
-        self._redraw_results()
+        self._schedule_redraw()
 
     def _sync_date_inputs(self) -> None:
         use_period = not self.ignore_dates.get() and not self.last_24h.get()
@@ -1171,7 +1224,13 @@ class LogAnalyzerApp(tk.Tk):
         self.end_entry.configure(state="normal" if use_period and not lock_end else "disabled")
         self.end_today_check.configure(state="normal" if use_period else "disabled")
 
+    def _schedule_redraw(self) -> None:
+        if self._redraw_job is not None:
+            self.after_cancel(self._redraw_job)
+        self._redraw_job = self.after(50, self._redraw_results)
+
     def _redraw_results(self) -> None:
+        self._redraw_job = None
         if not self.files or self._load_active:
             return
         selected = self.file_list.selection()
@@ -1187,41 +1246,6 @@ class LogAnalyzerApp(tk.Tk):
 
     def _enabled_rule_names(self) -> set[str]:
         return {name for name, var in self.rule_vars.items() if var.get()}
-
-    def _upload_rows(self, item: LoadedLog) -> list[tuple[str, str, str, str]]:
-        rows = [
-            (
-                finding.name,
-                "" if finding.line_no is None else str(finding.line_no),
-                "" if finding.logged_at is None else f"{finding.logged_at:%Y-%m-%d %H:%M:%S}",
-                finding.content,
-            )
-            for finding in self._period_fails(item)
-        ]
-        closed = self._quiet_close(item)
-        if closed is not None:
-            stamp = f"{closed:%Y-%m-%d %H:%M:%S}"
-            rows.append(("N/A", "", stamp, f"2시간 이상 로그가 비어 {stamp}에 종료"))
-        rows.extend(self._ack_gap_rows(item))
-        return rows
-
-    def _ack_gap_rows(self, item: LoadedLog) -> list[tuple[str, str, str, str]]:
-        if self.ignore_dates.get():
-            scoped = text_in_effect(item.text, None, None)
-            horizon: datetime | None = datetime.now()
-        else:
-            end = self._active_end(item)
-            scoped = text_in_effect(item.text, self.range_start, end)
-            if end is None:
-                horizon = None
-            elif self._quiet_close(item) is not None:
-                horizon = end + timedelta(minutes=2)
-            else:
-                horizon = end
-        return [
-            (name, "", "", f"{token} 없음")
-            for name, token in missing_ack_marks(scoped, horizon)
-        ]
 
     def _quiet_close(self, item: LoadedLog) -> datetime | None:
         if self.ignore_dates.get() or not quiet_ended(

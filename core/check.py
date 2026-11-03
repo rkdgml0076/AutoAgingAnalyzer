@@ -193,3 +193,53 @@ def fails_in_range(findings: list[Finding], start: datetime, end: datetime) -> l
         for item in findings
         if item.logged_at is not None and start <= item.logged_at <= end
     ]
+
+
+def collect_upload_rows(
+    text: str,
+    findings: list[Finding],
+    stamps: tuple[datetime, ...],
+    *,
+    ignore: bool,
+    start: datetime,
+    end_limit: datetime,
+    now: datetime,
+    enabled: set[str],
+) -> list[tuple[str, str, str, str]]:
+    """결과자료에 넣을 줄을 만든다. 화면 갱신과 분리해서 불러도 된다."""
+    if ignore:
+        chosen = [item for item in findings if item.name in enabled]
+        scoped = text
+        horizon: datetime | None = now
+        closed = None
+    else:
+        end = active_end(stamps, start, end_limit, now)
+        chosen = [] if end is None else [
+            item for item in fails_in_range(findings, start, end) if item.name in enabled
+        ]
+        scoped = text_in_effect(text, start, end)
+        quiet = quiet_ended(stamps, start, end_limit, now)
+        closed = end if quiet and end is not None else None
+        if end is None:
+            horizon = None
+        elif quiet:
+            horizon = end + timedelta(minutes=2)
+        else:
+            horizon = end
+    rows = [
+        (
+            item.name,
+            "" if item.line_no is None else str(item.line_no),
+            "" if item.logged_at is None else f"{item.logged_at:%Y-%m-%d %H:%M:%S}",
+            item.content,
+        )
+        for item in chosen
+    ]
+    if closed is not None:
+        stamp = f"{closed:%Y-%m-%d %H:%M:%S}"
+        rows.append(("N/A", "", stamp, f"2시간 이상 로그가 비어 {stamp}에 종료"))
+    rows.extend(
+        (name, "", "", f"{token} 없음")
+        for name, token in missing_ack_marks(scoped, horizon)
+    )
+    return rows
