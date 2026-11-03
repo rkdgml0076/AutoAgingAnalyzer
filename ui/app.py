@@ -28,7 +28,7 @@ from core.reader import read_text
 from ui.win_open import ask_log_files, ask_upload_folder
 
 APP_NAME = "AutoAgingAnalyzer"
-APP_VERSION = "1.29"
+APP_VERSION = "1.30"
 APP_TITLE = f"{APP_NAME} {APP_VERSION}"
 _AUTO_REFRESH_MS = 30 * 60 * 1000
 
@@ -322,6 +322,7 @@ class LogAnalyzerApp(tk.Tk):
         self.file_list.bind("<Double-1>", self._on_file_double_click)
         self.file_list.bind("<Delete>", self._delete_selected_file)
         self.file_list.bind("<Button-3>", self._on_file_right_click)
+        self.file_list.bind("<Shift-MouseWheel>", self._scroll_x)
 
         status = ttk.Frame(self, padding=(12, 6))
         status.pack(side="bottom", fill="x")
@@ -360,6 +361,7 @@ class LogAnalyzerApp(tk.Tk):
         self.file_tree.bind("<<TreeviewSelect>>", self._on_file_selected)
         self.file_tree.bind("<Control-c>", self._copy_fail_log)
         self.file_tree.bind("<Control-C>", self._copy_fail_log)
+        self.file_tree.bind("<Shift-MouseWheel>", self._scroll_x)
 
     def _circle_photo(self, size: int, fill: str, surface: str) -> tk.PhotoImage:
         image = tk.PhotoImage(width=size, height=size)
@@ -787,39 +789,58 @@ class LogAnalyzerApp(tk.Tk):
         self._syncing_files = True
         self.file_list.delete(*self.file_list.get_children())
         self.file_tree.delete(*self.file_tree.get_children())
+        self.file_list.column("path", width=760, stretch=False)
+        self.file_tree.column("item", width=180, stretch=False)
+        self.file_tree.column("content", width=520, stretch=False)
         self._syncing_files = False
         self._show_message("준비")
 
+    def _scroll_x(self, event: tk.Event) -> str:
+        event.widget.xview_scroll(-1 if event.delta > 0 else 1, "units")
+        return "break"
+
+    def _text_width(self, text: str, minimum: int) -> int:
+        return max(minimum, min(len(text) * 13 + 24, 16000))
+
     def _fill_file_list(self) -> None:
         self.file_list.delete(*self.file_list.get_children())
+        path_width = 760
         for index, item in enumerate(self.files):
             result = self._file_result(item)
+            label = self._file_label(item)
+            path_width = max(path_width, self._text_width(label, 760))
             self.file_list.insert(
                 "",
                 "end",
                 iid=str(index),
-                values=(result, self._file_label(item)),
+                values=(result, label),
                 tags=("NA" if result == "N/A" else result,),
             )
-        self.file_list.column("path", width=760, stretch=False)
+        self.file_list.column("path", width=path_width, stretch=False)
 
     def _fill_file_tree(self) -> None:
         self.file_tree.delete(*self.file_tree.get_children())
+        item_width = 180
+        content_width = 520
         for file_index, item in enumerate(self.files):
             fails = self._period_fails(item)
             if not fails:
                 continue
+            label = self._file_label(item)
+            item_width = max(item_width, self._text_width(label, 180))
             parent = self.file_tree.insert(
                 "",
                 "end",
                 iid=f"file:{file_index}",
-                text=self._file_label(item),
-                values=(self._file_label(item), "", ""),
+                text=label,
+                values=(label, "", ""),
                 open=True,
                 tags=("GROUP",),
             )
             for finding_index, finding in enumerate(fails):
                 line = "" if finding.line_no is None else str(finding.line_no)
+                item_width = max(item_width, self._text_width(finding.name, 180))
+                content_width = max(content_width, self._text_width(finding.content, 520))
                 self.file_tree.insert(
                     parent,
                     "end",
@@ -827,6 +848,8 @@ class LogAnalyzerApp(tk.Tk):
                     values=(finding.name, line, finding.content),
                     tags=("FAIL",),
                 )
+        self.file_tree.column("item", width=item_width, stretch=False)
+        self.file_tree.column("content", width=content_width, stretch=False)
 
     def _first_result_iid(self) -> str:
         for file_index, item in enumerate(self.files):

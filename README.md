@@ -1,5 +1,26 @@
 ### 2026-11-03 GitHub Commit
 
+## Ver 1.30 / 긴 줄은 가로 스크롤
+<br>
+열린 파일과 FAIL LOG의 긴 글은 칸을 넓혀 가로로 스크롤한다. 창 제목 버전은 1.30
+
+### ui/app.py
+```python
+APP_VERSION = "1.30"
+self.file_list.bind("<Shift-MouseWheel>", self._scroll_x)
+self.file_tree.column("content", width=content_width, stretch=False)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.30 / 긴 줄은 가로 스크롤**
+1. 열린 파일의 경로와 FAIL LOG의 항목, 내용은 글 길이에 맞춰 칸을 넓힌다
+2. 창보다 길면 아래 가로 스크롤로 끝까지 본다. Shift를 누른 채 휠로도 움직인다
+3. 창 제목 버전을 1.30으로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
 ## Ver 1.29 / 결과자료는 경로를 고른 뒤
 <br>
 이번 실행에서 폴더를 고르거나 경로를 고친 뒤에만 결과자료를 기록한다. 창 제목 버전은 1.29
