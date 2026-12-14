@@ -1,3 +1,136 @@
+### 2026-12-14 GitHub Commit
+
+## Ver 1.36 / 구성원 신고 선택 삭제
+<br>
+Head에서 구성원 신고를 선택 삭제하면 생존 파일과 무응답 FAIL_LOG를 함께 지운다. 창 제목 버전은 1.36
+
+### core/heartbeat.py, ui/app.py
+```python
+APP_VERSION = "1.36"
+delete_member_report(host, alive_dir=alive_dir, upload_dir=upload_dir or None)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.36 / 구성원 신고 선택 삭제**
+1. Head 구성원 신고 목록에 선택 삭제를 둔다
+2. 생존 txt와 FAIL_LOG_(컴퓨터_무응답).txt를 함께 삭제한다
+3. 창 제목 버전을 1.36으로 올린다. exe에 반영하려면 다시 빌드한다
+4. 화면
+ --Image 참고 (Head)-- <br>
+<img width="633" height="449" alt="생존신고헤더" src="https://github.com/user-attachments/assets/cd1df9dd-267d-4b58-aed4-b86501cf2326" />
+<br>
+ --Image 참고 (구성원)-- <br>
+<img width="637" height="457" alt="생존신고구성원" src="https://github.com/user-attachments/assets/ef0c6a10-1b8f-43d1-83a4-661cc7206a21" />
+<br>
+---
+
+## Ver 1.35 / 생존 신고 Head 목록
+<br>
+구성원만 신고 내용을 작성한다. Head는 설정 창에서 구성원 생존/무응답과 신고 내용을 본다. 창 제목 버전은 1.35
+
+### ui/app.py
+```python
+APP_VERSION = "1.35"
+ttk.Label(header, text="구성원 신고")
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.35 / 생존 신고 Head 목록**
+1. 신고 내용 입력은 구성원일 때만 보인다
+2. Head는 설정 창에서 구성원별 상태와 신고 내용을 확인한다
+3. 설정 창의 안내 글은 제거하고 `?` 사용 안내에만 둔다
+4. 창 제목 버전을 1.35로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.34 / 생존 신고 설정 스크롤
+<br>
+생존 신고 설정 창을 줄여도 스크롤로 안내 글과 설정을 본다. 창 제목 버전은 1.34
+
+### ui/app.py
+```python
+APP_VERSION = "1.34"
+canvas.configure(yscrollcommand=scroll.set)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.34 / 생존 신고 설정 스크롤**
+1. 생존 신고 설정 창을 줄여도 세로 스크롤로 본다
+2. 안내 글을 설정 창 안에 두고 휠로도 스크롤한다
+3. 창 제목 버전을 1.34로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.33 / 사용 안내 스크롤
+<br>
+사용 안내 창을 줄여도 스크롤로 나머지 글을 본다. 창 제목 버전은 1.33
+
+### ui/app.py
+```python
+APP_VERSION = "1.33"
+text.bind("<MouseWheel>", on_wheel)
+popup.bind("<MouseWheel>", on_wheel)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.33 / 사용 안내 스크롤**
+1. 사용 안내 창을 줄여도 세로 스크롤로 글을 본다
+2. 마우스 휠로도 스크롤한다
+3. 창 제목 버전을 1.33으로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.32 / 생존 신고 설정 창
+<br>
+생존 신고 설정은 메인 화면이 아니라 버튼으로 여는 창에서 바꾼다. 창 제목 버전은 1.32
+
+### ui/app.py
+```python
+APP_VERSION = "1.32"
+ttk.Button(upload, text="생존 신고", command=self.show_heartbeat_settings)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.32 / 생존 신고 설정 창**
+1. 메인 화면의 생존 신고 입력칸을 제거한다
+2. 결과자료 줄의 생존 신고 버튼으로 설정 창을 연다
+3. 창 제목 버전을 1.32로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.31 / 생존 신고
+<br>
+구성원은 생존 폴더에 주기적으로 신고하고, Head는 5분 무응답을 결과자료에 남긴다. 창 제목 버전은 1.31
+
+### core/heartbeat.py, ui/app.py
+```python
+APP_VERSION = "1.31"
+write_alive(folder, note)
+stale = list_stale(folder, exclude=computer_name())
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.31 / 생존 신고**
+1. 생존 신고 체크, 구성원/Head 역할, 생존 폴더, 신고 내용 입력칸을 둔다
+2. 구성원은 1분마다 생존 파일을 갱신한다
+3. Head는 5분 이상 갱신이 없으면 결과자료에 무응답을 기록한다
+4. FAIL 업로드는 각 PC가 직접 하며 Head를 거치지 않는다
+5. 창 제목 버전을 1.31로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
 ### 2026-11-03 GitHub Commit
 
 ## Ver 1.30 / 긴 줄은 가로 스크롤

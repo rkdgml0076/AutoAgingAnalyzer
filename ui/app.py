@@ -24,13 +24,24 @@ from core.check import (
     quiet_ended,
 )
 from core.event_log import load_event_dir, normalize_dir, save_event_dir, upload_new_fail_logs
+from core.heartbeat import (
+    ALIVE_INTERVAL,
+    computer_name,
+    delete_member_report,
+    list_alive,
+    load_settings as load_heartbeat_settings,
+    missing_upload_rows,
+    save_settings as save_heartbeat_settings,
+    write_alive,
+)
 from core.reader import read_text
 from ui.win_open import ask_log_files, ask_upload_folder
 
 APP_NAME = "AutoAgingAnalyzer"
-APP_VERSION = "1.30"
+APP_VERSION = "1.36"
 APP_TITLE = f"{APP_NAME} {APP_VERSION}"
 _AUTO_REFRESH_MS = 30 * 60 * 1000
+_HEARTBEAT_MS = int(ALIVE_INTERVAL.total_seconds() * 1000)
 
 FONT = ("Malgun Gothic", 10)
 PASS_COLOR = "#1b7f3a"
@@ -74,6 +85,15 @@ FAIL이 없고 2시간 이상 로그가 없으면 N/A 항목만 기록합니다.
 기간 내 로그가 없어 N/A인 파일은 기록하지 않습니다.
 AT+QLWULDATAEX 또는 AT+QLWULDATA 출력 후 2분이 지나도 +NNMI:4,A3011010이 없으면 Server Ack not Recevied를 한 번 남깁니다.
 그 2분 안에 +QLWULDATASTATUS:4가 없으면 Delivert Ack not Recevied를 한 번 남깁니다.
+
+# 생존 신고
+결과자료 줄의 생존 신고 버튼으로 설정 창을 엽니다.
+구성원은 신고 내용을 작성하고, 1분마다 생존 폴더에 컴퓨터 이름 파일을 갱신합니다.
+Head는 신고 내용을 작성하지 않습니다. 설정 창에서 구성원별 생존/무응답과 신고 내용을 확인합니다.
+선택 삭제로 구성원 생존 파일과 해당 무응답 FAIL_LOG를 함께 지웁니다.
+5분 이상 갱신이 없으면 결과자료 폴더에 무응답을 기록합니다.
+FAIL, PASS, N/A 판정과 결과자료 FAIL 업로드는 각 PC가 직접 수행합니다. Head를 거치지 않습니다.
+Head가 꺼져도 각 PC의 로컬 판정과 결과자료 업로드는 그대로 동작합니다.
 
 # 파일 열기, 새로고침, 결과 저장
 파일 열기는 현재 목록 뒤에 파일을 추가합니다. 새로고침은 현재 열린 파일만 다시 읽습니다.
@@ -136,6 +156,11 @@ class LogAnalyzerApp(tk.Tk):
         self._upload_dir_seen = remembered
         self._upload_dir_confirmed = False
         self.upload_enabled = tk.BooleanVar(value=False)
+        heartbeat = load_heartbeat_settings()
+        self.heartbeat_enabled = tk.BooleanVar(value=bool(heartbeat["enabled"]))
+        self.heartbeat_role = tk.StringVar(value=str(heartbeat["role"]))
+        self.heartbeat_dir_var = tk.StringVar(value=str(heartbeat["alive_dir"]))
+        self.heartbeat_note_var = tk.StringVar(value=str(heartbeat["note"]))
         self._syncing_files = False
         self._load_generation = 0
         self._load_active = False
@@ -143,6 +168,7 @@ class LogAnalyzerApp(tk.Tk):
         self._load_queue: queue.Queue = queue.Queue()
         self._upload_error = ""
         self._auto_refresh_job: str | None = None
+        self._heartbeat_job: str | None = None
         self._redraw_job: str | None = None
 
         self._build()
@@ -150,6 +176,7 @@ class LogAnalyzerApp(tk.Tk):
         self.bind("<Control-O>", lambda _event: self.open_file())
         self._apply_icon()
         self._schedule_auto_refresh()
+        self._schedule_heartbeat()
         self._fit_to_work_area()
 
     def _apply_icon(self) -> None:
@@ -265,6 +292,9 @@ class LogAnalyzerApp(tk.Tk):
         self.upload_dir_entry.bind("<Return>", self._store_upload_dir)
         self.upload_dir_button = ttk.Button(upload, text="폴더 선택", command=self._choose_upload_dir)
         self.upload_dir_button.pack(side="left", padx=(8, 0))
+        ttk.Button(upload, text="생존 신고", command=self.show_heartbeat_settings).pack(
+            side="left", padx=(8, 0)
+        )
 
         tests = ttk.Frame(self, padding=(12, 8, 12, 0))
         tests.pack(fill="x")
@@ -461,21 +491,30 @@ class LogAnalyzerApp(tk.Tk):
         popup.title("사용 안내")
         popup.transient(self)
         popup.geometry("672x552")
-        popup.minsize(504, 336)
+        popup.minsize(360, 240)
+        ttk.Button(popup, text="닫기", command=popup.destroy).pack(side="bottom", pady=(0, 12))
         frame = ttk.Frame(popup, padding=12)
         frame.pack(fill="both", expand=True)
+        frame.rowconfigure(0, weight=1)
+        frame.columnconfigure(0, weight=1)
         text = tk.Text(frame, wrap="word", font=(FONT[0], 12), height=18, relief="flat")
-        scroll = ttk.Scrollbar(frame, command=text.yview)
+        scroll = ttk.Scrollbar(frame, orient="vertical", command=text.yview)
         text.configure(yscrollcommand=scroll.set)
-        text.pack(side="left", fill="both", expand=True)
-        scroll.pack(side="right", fill="y")
+        text.grid(row=0, column=0, sticky="nsew")
+        scroll.grid(row=0, column=1, sticky="ns")
         text.tag_configure("heading", font=(FONT[0], 12, "bold"))
         text.insert("1.0", _GUIDE)
         for index, line in enumerate(_GUIDE.splitlines(), start=1):
             if line.startswith("# "):
                 text.tag_add("heading", f"{index}.0", f"{index}.end")
         text.configure(state="disabled")
-        ttk.Button(popup, text="닫기", command=popup.destroy).pack(pady=(0, 12))
+
+        def on_wheel(event: tk.Event) -> str:
+            text.yview_scroll(int(-event.delta / 120), "units")
+            return "break"
+
+        text.bind("<MouseWheel>", on_wheel)
+        popup.bind("<MouseWheel>", on_wheel)
         popup.bind("<Escape>", lambda _event: popup.destroy())
         popup.focus_set()
 
@@ -747,10 +786,290 @@ class LogAnalyzerApp(tk.Tk):
         if self._auto_refresh_job is not None:
             self.after_cancel(self._auto_refresh_job)
             self._auto_refresh_job = None
+        if self._heartbeat_job is not None:
+            self.after_cancel(self._heartbeat_job)
+            self._heartbeat_job = None
         if self._redraw_job is not None:
             self.after_cancel(self._redraw_job)
             self._redraw_job = None
+        self._store_heartbeat_settings()
         super().destroy()
+
+
+    def _schedule_heartbeat(self) -> None:
+        self._heartbeat_job = self.after(_HEARTBEAT_MS, self._heartbeat_tick)
+
+    def _heartbeat_tick(self) -> None:
+        self._heartbeat_job = None
+        try:
+            self._run_heartbeat()
+        except Exception:
+            pass
+        if self.winfo_exists():
+            self._schedule_heartbeat()
+
+    def _run_heartbeat(self) -> None:
+        if not self.heartbeat_enabled.get():
+            return
+        self._fill_default_heartbeat_dir()
+        alive_dir = normalize_dir(self.heartbeat_dir_var.get())
+        if not alive_dir:
+            return
+        role = self.heartbeat_role.get()
+        note = self.heartbeat_note_var.get()
+        if role == "구성원":
+            def work(folder=alive_dir, text=note) -> None:
+                try:
+                    write_alive(folder, text)
+                except OSError as exc:
+                    self.after(0, lambda message=str(exc): self._note_upload_error(message))
+
+            threading.Thread(target=work, daemon=True).start()
+            return
+        if role != "Head":
+            return
+        upload_on = self.upload_enabled.get() and self._upload_dir_confirmed
+        upload_dir = normalize_dir(self.upload_dir_var.get()) if upload_on else ""
+        condition = self._condition_text() if upload_on else ""
+
+        def work(folder=alive_dir, target=upload_dir, current=condition, do_upload=upload_on) -> None:
+            try:
+                rows = list_alive(folder, exclude=computer_name())
+            except OSError as exc:
+                self.after(0, lambda message=str(exc): self._note_upload_error(message))
+                return
+            self.after(0, lambda items=rows: self._fill_heartbeat_list(items))
+            if not do_upload or not target:
+                return
+            stale = [(host, stamp, note) for host, status, stamp, note in rows if status == "무응답"]
+            groups = missing_upload_rows(stale)
+            if not groups:
+                return
+            try:
+                written = upload_new_fail_logs(groups, condition=current, directory=Path(target))
+            except OSError as exc:
+                self.after(0, lambda message=str(exc): self._note_upload_error(message))
+                return
+            if written:
+                self.after(0, lambda count=len(written): self._note_upload(count))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _fill_default_heartbeat_dir(self) -> None:
+        if normalize_dir(self.heartbeat_dir_var.get()):
+            return
+        upload_dir = normalize_dir(self.upload_dir_var.get())
+        if not upload_dir:
+            return
+        self.heartbeat_dir_var.set(str(Path(upload_dir) / "alive"))
+
+    def _store_heartbeat_settings(self, _event: object = None) -> None:
+        self._fill_default_heartbeat_dir()
+        normalized = normalize_dir(self.heartbeat_dir_var.get())
+        if normalized != self.heartbeat_dir_var.get():
+            self.heartbeat_dir_var.set(normalized)
+        save_heartbeat_settings(
+            enabled=self.heartbeat_enabled.get(),
+            role=self.heartbeat_role.get(),
+            alive_dir=normalized,
+            note=self.heartbeat_note_var.get(),
+        )
+
+    def _on_heartbeat_changed(self, _event: object = None) -> None:
+        self._store_heartbeat_settings()
+        self._sync_heartbeat_popup()
+        if self.heartbeat_enabled.get():
+            self._run_heartbeat()
+
+    def _choose_heartbeat_dir(self) -> None:
+        current = self.heartbeat_dir_var.get().strip()
+        owner = self.winfo_id()
+        popup = getattr(self, "_heartbeat_window", None)
+        if popup is not None and popup.winfo_exists():
+            owner = popup.winfo_id()
+        try:
+            selected = ask_upload_folder(owner, current)
+        except OSError:
+            selected = filedialog.askdirectory(title="생존 폴더 선택", initialdir=current or None)
+        if not selected:
+            return
+        self.heartbeat_dir_var.set(normalize_dir(selected))
+        self._on_heartbeat_changed()
+
+    def _fill_heartbeat_list(self, rows: list | None = None) -> None:
+        tree = getattr(self, "_heartbeat_tree", None)
+        if tree is None or not tree.winfo_exists():
+            return
+        tree.delete(*tree.get_children())
+        items = rows
+        if items is None:
+            alive_dir = normalize_dir(self.heartbeat_dir_var.get())
+            if not alive_dir:
+                return
+            try:
+                items = list_alive(alive_dir, exclude=computer_name())
+            except OSError:
+                return
+        for host, status, stamp, note in items:
+            when = f"{stamp:%Y-%m-%d %H:%M:%S}" if stamp else ""
+            tree.insert(
+                "",
+                "end",
+                values=(status, host, when, note),
+                tags=("MISS" if status == "무응답" else "PASS",),
+            )
+
+    def _delete_selected_member(self) -> None:
+        tree = getattr(self, "_heartbeat_tree", None)
+        if tree is None or not tree.winfo_exists():
+            return
+        selected = tree.selection()
+        if not selected:
+            messagebox.showinfo(APP_TITLE, "삭제할 구성원을 선택하세요.", parent=self._heartbeat_window)
+            return
+        values = tree.item(selected[0], "values")
+        if not values or len(values) < 2:
+            return
+        host = str(values[1])
+        alive_dir = normalize_dir(self.heartbeat_dir_var.get())
+        if not alive_dir:
+            messagebox.showerror(APP_TITLE, "생존 폴더를 지정하세요.", parent=self._heartbeat_window)
+            return
+        upload_dir = normalize_dir(self.upload_dir_var.get())
+        agreed = messagebox.askyesno(
+            APP_TITLE,
+            f"구성원 {host} 신고를 삭제할까요?\n생존 파일과 무응답 FAIL_LOG도 함께 삭제합니다.",
+            parent=self._heartbeat_window,
+        )
+        if not agreed:
+            return
+        try:
+            delete_member_report(host, alive_dir=alive_dir, upload_dir=upload_dir or None)
+        except OSError as exc:
+            messagebox.showerror(APP_TITLE, str(exc), parent=self._heartbeat_window)
+            return
+        self._fill_heartbeat_list()
+        self._show_message(f"구성원 신고 삭제 · {host}")
+
+    def _sync_heartbeat_popup(self) -> None:
+        popup = getattr(self, "_heartbeat_window", None)
+        if popup is None or not popup.winfo_exists():
+            return
+        member = self.heartbeat_role.get() == "구성원"
+        note_box = getattr(self, "_heartbeat_note_box", None)
+        list_box = getattr(self, "_heartbeat_list_box", None)
+        if note_box is not None and note_box.winfo_exists():
+            if member:
+                note_box.pack(fill="x", pady=(12, 0))
+            else:
+                note_box.pack_forget()
+        if list_box is not None and list_box.winfo_exists():
+            if member:
+                list_box.pack_forget()
+            else:
+                list_box.pack(fill="both", expand=True, pady=(12, 0))
+                self._fill_heartbeat_list()
+
+    def show_heartbeat_settings(self) -> None:
+        current = getattr(self, "_heartbeat_window", None)
+        if current is not None and current.winfo_exists():
+            current.lift()
+            current.focus_set()
+            self._sync_heartbeat_popup()
+            return
+        popup = tk.Toplevel(self)
+        self._heartbeat_window = popup
+        popup.title("생존 신고 설정")
+        popup.transient(self)
+        popup.geometry("640x420")
+        popup.minsize(480, 280)
+        ttk.Button(popup, text="닫기", command=popup.destroy).pack(side="bottom", pady=(0, 12))
+        frame = ttk.Frame(popup, padding=12)
+        frame.pack(fill="both", expand=True)
+
+        row1 = ttk.Frame(frame)
+        row1.pack(fill="x")
+        ttk.Checkbutton(
+            row1,
+            text="생존 신고 사용",
+            variable=self.heartbeat_enabled,
+            command=self._on_heartbeat_changed,
+        ).pack(side="left")
+        ttk.Label(row1, text="역할").pack(side="left", padx=(16, 4))
+        role_box = ttk.Combobox(
+            row1,
+            textvariable=self.heartbeat_role,
+            values=("구성원", "Head"),
+            state="readonly",
+            width=8,
+        )
+        role_box.pack(side="left")
+        role_box.bind("<<ComboboxSelected>>", self._on_heartbeat_changed)
+
+        row2 = ttk.Frame(frame)
+        row2.pack(fill="x", pady=(12, 0))
+        ttk.Label(row2, text="생존 폴더").pack(side="left")
+        dir_entry = ttk.Entry(row2, textvariable=self.heartbeat_dir_var)
+        dir_entry.pack(side="left", fill="x", expand=True, padx=(12, 0))
+        dir_entry.bind("<FocusOut>", self._on_heartbeat_changed)
+        dir_entry.bind("<Return>", self._on_heartbeat_changed)
+        ttk.Button(row2, text="폴더 선택", command=self._choose_heartbeat_dir).pack(
+            side="left", padx=(8, 0)
+        )
+
+        note_box = ttk.Frame(frame)
+        self._heartbeat_note_box = note_box
+        ttk.Label(note_box, text="신고 내용").pack(anchor="w")
+        note_entry = ttk.Entry(note_box, textvariable=self.heartbeat_note_var)
+        note_entry.pack(fill="x", pady=(4, 0))
+        note_entry.bind("<FocusOut>", self._on_heartbeat_changed)
+        note_entry.bind("<Return>", self._on_heartbeat_changed)
+
+        list_box = ttk.Frame(frame)
+        self._heartbeat_list_box = list_box
+        header = ttk.Frame(list_box)
+        header.pack(fill="x")
+        ttk.Label(header, text="구성원 신고").pack(side="left")
+        ttk.Button(
+            header, text="선택 삭제", style="Small.TButton", command=self._delete_selected_member
+        ).pack(side="right")
+        ttk.Button(header, text="새로고침", command=self._fill_heartbeat_list).pack(
+            side="right", padx=(0, 8)
+        )
+        tree_box = ttk.Frame(list_box)
+        tree_box.pack(fill="both", expand=True, pady=(4, 0))
+        tree = ttk.Treeview(
+            tree_box,
+            columns=("status", "host", "time", "note"),
+            show="headings",
+            height=8,
+            selectmode="browse",
+        )
+        tree.heading("status", text="상태")
+        tree.heading("host", text="컴퓨터")
+        tree.heading("time", text="마지막 생존")
+        tree.heading("note", text="신고 내용")
+        tree.column("status", width=70, minwidth=60, anchor="center", stretch=False)
+        tree.column("host", width=140, minwidth=80, anchor="w", stretch=False)
+        tree.column("time", width=150, minwidth=120, anchor="w", stretch=False)
+        tree.column("note", width=240, minwidth=120, anchor="w", stretch=True)
+        tree.tag_configure("PASS", foreground=PASS_COLOR)
+        tree.tag_configure("MISS", foreground=FAIL_COLOR)
+        ysb = ttk.Scrollbar(tree_box, orient="vertical", command=tree.yview)
+        xsb = ttk.Scrollbar(tree_box, orient="horizontal", command=tree.xview)
+        tree.configure(yscrollcommand=ysb.set, xscrollcommand=xsb.set)
+        tree.grid(row=0, column=0, sticky="nsew")
+        ysb.grid(row=0, column=1, sticky="ns")
+        xsb.grid(row=1, column=0, sticky="ew")
+        tree_box.rowconfigure(0, weight=1)
+        tree_box.columnconfigure(0, weight=1)
+        self._heartbeat_tree = tree
+
+        popup.bind("<Escape>", lambda _event: popup.destroy())
+        self._sync_heartbeat_popup()
+        if self.heartbeat_enabled.get() and self.heartbeat_role.get() == "Head":
+            self._run_heartbeat()
+        popup.focus_set()
 
     def _delete_selected_file(self, _event: object = None) -> str:
         if self._load_active:
