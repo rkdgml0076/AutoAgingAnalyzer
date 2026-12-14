@@ -74,6 +74,37 @@ def _log_name(label: str) -> str:
     return f"FAIL_LOG_({cleaned}).txt"
 
 
+def log_file_name(label: str) -> str:
+    return _log_name(label)
+
+
+def forget_event_source(
+    source: str,
+    *,
+    directory: Path | str | None = None,
+    seen_file: Path | None = None,
+) -> int:
+    """해당 source가 들어 있는 업로드 중복 키를 지운다."""
+    record = seen_file or state_path()
+    folder = _folder_key(directory) if directory else ""
+    removed = 0
+    with _LOCK:
+        seen = _load_seen(record)
+        keep: set[str] = set()
+        for key in seen:
+            # key: [folder\n]source\nname\tline\tcontent
+            body = key
+            if folder and key.startswith(folder + "\n"):
+                body = key[len(folder) + 1 :]
+            if body.startswith(source + "\n") or body == source:
+                removed += 1
+                continue
+            keep.add(key)
+        if removed:
+            _save_seen(record, keep)
+    return removed
+
+
 def upload_new_fail_logs(
     groups: list[tuple[str, str, list[tuple[str, str, str, str]]]],
     *,
