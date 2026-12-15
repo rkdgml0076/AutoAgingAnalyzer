@@ -16,6 +16,8 @@ from tkinter import filedialog, messagebox, ttk
 
 from core.check import (
     FAIL_RULES,
+    SERVER_ACK_LABELS,
+    SERVER_ACKS,
     Finding,
     active_end,
     analyze,
@@ -38,7 +40,7 @@ from core.reader import read_text
 from ui.win_open import ask_log_files, ask_upload_folder
 
 APP_NAME = "AutoAgingAnalyzer"
-APP_VERSION = "1.36"
+APP_VERSION = "1.52"
 APP_TITLE = f"{APP_NAME} {APP_VERSION}"
 _AUTO_REFRESH_MS = 30 * 60 * 1000
 _HEARTBEAT_MS = int(ALIVE_INTERVAL.total_seconds() * 1000)
@@ -49,33 +51,21 @@ FAIL_COLOR = "#a12626"
 MISS_COLOR = "#666666"
 
 _GUIDE = """# 조회 기간
-판정 대상은 시작 시각부터 종료 시각까지의 로그를 기준으로 합니다.
+기준은 '시작' 시각부터 '종료' 시각까지의 로그를 기준으로 합니다.
 조회 시각 변경 후 새로고침을 실행해야 반영됩니다.
 날짜만 입력한 경우 시작은 00:00:00, 종료는 23:59:59로 적용합니다.
-
-# 현재까지
-선택 시 새로고침마다 종료 시각을 현재 시·분으로 갱신합니다.
-종료 시각은 당일 23:59가 아닙니다.
-시작 시각은 바꾸지 않습니다.
-
-# 최근 24시간
-선택 시 시작은 현재 시각의 24시간 전, 종료는 현재 시각을 기준으로 합니다.
-새로고침마다 이 구간을 다시 계산합니다.
 PASS, FAIL, N/A와 결과자료의 FAIL, N/A 기록은 이 구간을 기준으로 합니다.
-기간 무시와 동시에 켜지지 않습니다.
-
-# 기간 무시
-조회 기간과 2시간 기준을 적용하지 않습니다. 선택된 FAIL 문구가 있으면 FAIL, 없으면 PASS입니다.
-
-# 결과
+조회 방식은 기간 지정, 현재까지, 최근 24시간, 기간 무시 중 하나만 선택합니다.
+기간 지정: 입력한 시작·종료를 사용합니다.
+현재까지: 새로고침마다 종료 시각을 현재 시·분으로 갱신합니다. 종료 시각은 당일 23:59가 아닙니다. 시작 시각은 바꾸지 않습니다.
+최근 24시간: 시작은 현재 시각 기준 24시간 전, 종료는 현재 시각입니다. 새로고침마다 이 구간을 다시 계산합니다.
+기간 무시: 조회 기간과 2시간 기준을 적용하지 않습니다. 선택된 FAIL 문구가 있으면 FAIL, 없으면 PASS입니다.
+새로고침은 조회 줄에 있습니다.
 FAIL: 기간 안에 선택된 FAIL이 있고, 로그가 2시간 이상 비지 않은 경우입니다.
 N/A: 기간 안에 로그 시각이 없거나, 로그가 2시간 이상 빈 경우입니다. 비기 전의 FAIL 항목은 FAIL LOG에 남습니다.
 PASS: 기간 안에 로그가 있고 선택된 FAIL이 없으며, 로그가 2시간 이상 비지 않은 경우입니다.
-
-# LOG 테스트 사항
-선택된 항목만 FAIL로 집계합니다. 선택 변경 시 열린 파일의 판정에 즉시 반영합니다.
-
-# 결과자료 업데이트
+# 자동업로드
+설정 칸의 자동업로드 버튼으로 FAIL LOG결과 자동 업로드 창을 엽니다. 버튼 옆에 켜짐, 꺼짐, 경로 필요가 표시됩니다. 체크, 경로, 폴더 선택을 그 창에서 지정합니다.
 경로는 체크 전에 지정합니다. 이번 실행에서 폴더를 고르거나 경로를 지정한 뒤에만 FAIL_LOG_(로그파일명).txt를 기록합니다.
 지난번에 저장된 경로만으로는 기록하지 않습니다. 프로그램 실행 시 본 항목은 해제 상태입니다.
 PASS는 기록하지 않습니다.
@@ -83,27 +73,32 @@ PASS는 기록하지 않습니다.
 FAIL이 있는 경우 해당 항목을 기록하고, 2시간 이상 로그가 없으면 N/A 항목을 뒤에 추가합니다.
 FAIL이 없고 2시간 이상 로그가 없으면 N/A 항목만 기록합니다.
 기간 내 로그가 없어 N/A인 파일은 기록하지 않습니다.
-AT+QLWULDATAEX 또는 AT+QLWULDATA 출력 후 2분이 지나도 +NNMI:4,A3011010이 없으면 Server Ack not Recevied를 한 번 남깁니다.
-그 2분 안에 +QLWULDATASTATUS:4가 없으면 Delivert Ack not Recevied를 한 번 남깁니다.
-
+결과 저장은 이 PC에 화면 결과를 저장합니다. 자동업로드는 공유 폴더에 FAIL, N/A를 기록합니다.
 # 생존 신고
-결과자료 줄의 생존 신고 버튼으로 설정 창을 엽니다.
-구성원은 신고 내용을 작성하고, 1분마다 생존 폴더에 컴퓨터 이름 파일을 갱신합니다.
-Head는 신고 내용을 작성하지 않습니다. 설정 창에서 구성원별 생존/무응답과 신고 내용을 확인합니다.
+설정 칸의 생존 신고 버튼으로 설정 창을 엽니다. 버튼 옆에 켜짐 또는 꺼짐이 표시됩니다.
+구성원은 신고 내용을 작성하고, 1분마다 생존 보고 폴더에 디바이스 이름 파일을 갱신합니다.
+관리자는 신고 내용을 작성하지 않습니다. 설정 창에서 구성원별 생존/무응답과 신고 내용을 확인합니다.
 선택 삭제로 구성원 생존 파일과 해당 무응답 FAIL_LOG를 함께 지웁니다.
-5분 이상 갱신이 없으면 결과자료 폴더에 무응답을 기록합니다.
-FAIL, PASS, N/A 판정과 결과자료 FAIL 업로드는 각 PC가 직접 수행합니다. Head를 거치지 않습니다.
-Head가 꺼져도 각 PC의 로컬 판정과 결과자료 업로드는 그대로 동작합니다.
-
+5분 이상 갱신이 없으면 자동업로드 폴더에 무응답을 기록합니다.
+FAIL, PASS, N/A 판정과 자동업로드는 각 PC가 직접 수행합니다. 관리자를 거치지 않습니다.
+관리자가 꺼져도 각 PC의 로컬 판정과 자동업로드는 그대로 동작합니다.
+# 이벤트 항목
+설정 칸의 이벤트 항목 버튼으로 설정 창을 엽니다. 목록이 길면 오른쪽 스크롤바로 이동합니다.
+선택된 테스트 항목만 FAIL로 집계합니다. 선택 변경 시 열린 파일의 판정에 즉시 반영합니다.
+이름에 Reset이 있으면 RESET 아래에, Ack가 있으면 ACK 아래에 모읍니다. 항목이 창보다 많으면 아래로 스크롤합니다.
+Metering FAIL, Power On Reset, Server Ack는 실행 시 해제되어 있습니다.
+Server Ack를 체크하면 +NNMI:4 세 항목을 고를 수 있습니다. 고른 문자열이 AT+QLWULDATAEX 또는 AT+QLWULDATA 출력 후 2분 안에 없으면 Server Ack not Recevied를 그 송신마다 자동업로드에 남깁니다. 화면의 PASS, FAIL, N/A에는 넣지 않습니다.
+항목은 프로토콜 1.5버전, 프로토콜 1.7버전, 프로토콜 2.0버전으로 표시합니다. 로그에서는 +NNMI:4,A3011010, +NNMI:4,A4011010, +NNMI:4,B1011010입니다. 해제된 항목은 남기지 않습니다.
++NNMI:5 이후가 그 2분 안에 있으면 미수신으로 보지 않습니다. Unconfirmed Server Ack로 그 줄을 따로 남깁니다. 콜론 뒤의 내용은 아직 정해지지 않았습니다.
+그 2분 안에 +QLWULDATASTATUS:4가 없으면 Delivert Ack not Recevied를 그 송신마다 남깁니다.
 # 파일 열기, 새로고침, 결과 저장
-파일 열기는 현재 목록 뒤에 파일을 추가합니다. 새로고침은 현재 열린 파일만 다시 읽습니다.
-열린 파일이 있으면 30분마다 새로고침합니다.
-결과 저장은 화면의 PASS, FAIL, N/A를 저장합니다. 원본 로그는 복사하지 않습니다.
-
-# 선택 삭제, Clear
-화면 목록에서만 제거합니다. 디스크의 로그 파일은 삭제하지 않습니다.
+파일 열기와 결과 저장은 열린 파일 옆에 있습니다. 파일 열기는 현재 목록 뒤에 파일을 추가합니다.
+새로고침은 조회 줄에 있고, 현재 열린 파일만 다시 읽습니다. 열린 파일이 있으면 30분마다 새로고침합니다.
+결과 저장은 이 PC에 화면의 PASS, FAIL, N/A를 저장합니다. 원본 로그는 복사하지 않습니다. 공유 폴더 기록은 자동업로드입니다.
+# 열린 파일
+결과 색은 PASS, FAIL, N/A입니다.
+선택 삭제와 Clear는 화면 목록에서만 제거합니다. 디스크의 로그 파일은 삭제하지 않습니다.
 Clear는 확인 후 목록 전체를 비웁니다.
-
 열린 파일 이름 더블클릭 시 해당 로그를 엽니다.
 우클릭 시 연결 프로그램을 지정합니다.
 """
@@ -147,10 +142,17 @@ class LogAnalyzerApp(tk.Tk):
         self.ignore_dates = tk.BooleanVar(value=False)
         self.end_is_today = tk.BooleanVar(value=False)
         self.last_24h = tk.BooleanVar(value=False)
+        self.period_mode = tk.StringVar(value="range")
+        self._last_upload_at: datetime | None = None
         self._saved_start = self.start_var.get()
         self._saved_end = self.end_var.get()
         self.status_var = tk.StringVar(value="준비")
-        self.rule_vars = {rule.name: tk.BooleanVar(value=True) for rule in FAIL_RULES}
+        off_by_default = {"Metering FAIL", "Power On Reset"}
+        self.rule_vars = {
+            rule.name: tk.BooleanVar(value=rule.name not in off_by_default) for rule in FAIL_RULES
+        }
+        self.server_ack_enabled = tk.BooleanVar(value=False)
+        self.ack_vars = {token: tk.BooleanVar(value=True) for token in SERVER_ACKS}
         remembered = normalize_dir(load_event_dir())
         self.upload_dir_var = tk.StringVar(value=remembered)
         self._upload_dir_seen = remembered
@@ -178,6 +180,7 @@ class LogAnalyzerApp(tk.Tk):
         self._schedule_auto_refresh()
         self._schedule_heartbeat()
         self._fit_to_work_area()
+        self._enable_caption_zoom()
 
     def _apply_icon(self) -> None:
         base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
@@ -246,79 +249,58 @@ class LogAnalyzerApp(tk.Tk):
         menu.add_cascade(label="파일", menu=file_menu)
         self.config(menu=menu)
 
-        period = ttk.Frame(self, padding=(12, 10, 12, 0))
+        query = ttk.LabelFrame(self, text="조회", padding=(12, 8, 12, 8))
+        query.pack(fill="x", padx=12, pady=(10, 0))
+        period = ttk.Frame(query)
         period.pack(fill="x")
-        ttk.Label(period, text="조회 기간").pack(side="left")
-        self.ignore_check = ttk.Checkbutton(
-            period,
-            text="기간 무시",
-            variable=self.ignore_dates,
-            command=self._on_ignore_dates_toggled,
-        )
-        self.ignore_check.pack(side="left", padx=(12, 0))
-        ttk.Label(period, text="시작").pack(side="left", padx=(12, 4))
+        ttk.Label(period, text="시작").pack(side="left")
         self.start_entry = ttk.Entry(period, textvariable=self.start_var, width=18)
-        self.start_entry.pack(side="left")
+        self.start_entry.pack(side="left", padx=(8, 0))
         ttk.Label(period, text="종료").pack(side="left", padx=(12, 4))
         self.end_entry = ttk.Entry(period, textvariable=self.end_var, width=18)
         self.end_entry.pack(side="left")
-        self.end_today_check = ttk.Checkbutton(
-            period,
-            text="현재까지",
-            variable=self.end_is_today,
-            command=self._on_end_today_toggled,
-        )
-        self.end_today_check.pack(side="left", padx=(8, 0))
-        self.last_24h_check = ttk.Checkbutton(
-            period,
-            text="최근 24시간",
-            variable=self.last_24h,
-            command=self._on_last_24h_toggled,
-        )
-        self.last_24h_check.pack(side="left", padx=(8, 0))
         ttk.Label(period, text="YYYY-MM-DD HH:MM").pack(side="left", padx=(8, 0))
+        ttk.Button(period, text="새로고침", command=self.refresh_files).pack(side="left", padx=(12, 0))
 
-        upload = ttk.Frame(self, padding=(12, 8, 12, 0))
-        upload.pack(fill="x")
-        ttk.Checkbutton(
-            upload,
-            text="결과자료 업데이트",
-            variable=self.upload_enabled,
-            command=self._on_upload_toggled,
-        ).pack(side="left")
-        self.upload_dir_entry = ttk.Entry(upload, textvariable=self.upload_dir_var)
-        self.upload_dir_entry.pack(side="left", fill="x", expand=True, padx=(12, 0))
-        self.upload_dir_entry.bind("<FocusOut>", self._store_upload_dir)
-        self.upload_dir_entry.bind("<Return>", self._store_upload_dir)
-        self.upload_dir_button = ttk.Button(upload, text="폴더 선택", command=self._choose_upload_dir)
-        self.upload_dir_button.pack(side="left", padx=(8, 0))
-        ttk.Button(upload, text="생존 신고", command=self.show_heartbeat_settings).pack(
+        period_opts = ttk.Frame(query)
+        period_opts.pack(fill="x", pady=(8, 0))
+        for value, text in (
+            ("range", "기간 지정"),
+            ("until_now", "현재까지"),
+            ("last_24h", "최근 24시간"),
+            ("ignore", "기간 무시"),
+        ):
+            ttk.Radiobutton(
+                period_opts,
+                text=text,
+                value=value,
+                variable=self.period_mode,
+                command=self._on_period_mode,
+            ).pack(side="left", padx=(0, 12))
+
+        setup = ttk.LabelFrame(self, text="설정", padding=(12, 8, 12, 8))
+        setup.pack(fill="x", padx=12, pady=(8, 0))
+        settings = ttk.Frame(setup)
+        settings.pack(fill="x")
+        ttk.Button(settings, text="자동업로드", command=self.show_upload_settings).pack(side="left")
+        self.upload_state = tk.StringVar(value="꺼짐")
+        ttk.Label(settings, textvariable=self.upload_state).pack(side="left", padx=(8, 16))
+        ttk.Button(settings, text="이벤트 항목", command=self.show_rule_settings).pack(side="left")
+        ttk.Button(settings, text="생존 신고", command=self.show_heartbeat_settings).pack(
             side="left", padx=(8, 0)
         )
-
-        tests = ttk.Frame(self, padding=(12, 8, 12, 0))
-        tests.pack(fill="x")
-        ttk.Label(tests, text="LOG 테스트 사항").pack(side="left")
-        for rule in FAIL_RULES:
-            ttk.Checkbutton(
-                tests,
-                text=rule.name,
-                variable=self.rule_vars[rule.name],
-                command=self._on_rule_toggled,
-            ).pack(side="left", padx=(12, 0))
-
-        toolbar = ttk.Frame(self, padding=(12, 10, 12, 4))
-        toolbar.pack(fill="x")
-        ttk.Button(toolbar, text="파일 열기", command=self.open_file).pack(side="left")
-        ttk.Button(toolbar, text="새로고침", command=self.refresh_files).pack(side="left", padx=(12, 0))
-        ttk.Button(toolbar, text="결과 저장", command=self.save_results).pack(side="left", padx=(12, 0))
-        self._add_guide_mark(toolbar)
+        self.heartbeat_state = tk.StringVar(value="꺼짐")
+        ttk.Label(settings, textvariable=self.heartbeat_state).pack(side="left", padx=(8, 0))
+        self._add_guide_mark(settings)
+        self._refresh_feature_states()
 
         loaded_frame = ttk.Frame(self, padding=(12, 4, 12, 4))
         loaded_frame.pack(fill="x")
         loaded_header = ttk.Frame(loaded_frame)
         loaded_header.pack(fill="x")
         ttk.Label(loaded_header, text="열린 파일").pack(side="left")
+        ttk.Button(loaded_header, text="파일 열기", command=self.open_file).pack(side="left", padx=(12, 0))
+        ttk.Button(loaded_header, text="결과 저장", command=self.save_results).pack(side="left", padx=(8, 0))
         ttk.Button(
             loaded_header, text="Clear", style="Small.TButton", command=self.clean_files
         ).pack(side="right")
@@ -502,11 +484,23 @@ class LogAnalyzerApp(tk.Tk):
         text.configure(yscrollcommand=scroll.set)
         text.grid(row=0, column=0, sticky="nsew")
         scroll.grid(row=0, column=1, sticky="ns")
-        text.tag_configure("heading", font=(FONT[0], 12, "bold"))
-        text.insert("1.0", _GUIDE)
-        for index, line in enumerate(_GUIDE.splitlines(), start=1):
+        text.tag_configure("heading", font=(FONT[0], 12, "bold"), spacing1=10, spacing3=2)
+        text.tag_configure("item", spacing3=8)
+        shown = []
+        for line in _GUIDE.splitlines():
+            if line.startswith("# ") or not line.strip():
+                shown.append(line)
+            else:
+                shown.append(f"· {line}")
+        guide_text = "\n".join(shown)
+        text.insert("1.0", guide_text)
+        for index, line in enumerate(guide_text.splitlines(), start=1):
+            if not line.strip():
+                continue
             if line.startswith("# "):
                 text.tag_add("heading", f"{index}.0", f"{index}.end")
+            else:
+                text.tag_add("item", f"{index}.0", f"{index}.end")
         text.configure(state="disabled")
 
         def on_wheel(event: tk.Event) -> str:
@@ -516,6 +510,7 @@ class LogAnalyzerApp(tk.Tk):
         text.bind("<MouseWheel>", on_wheel)
         popup.bind("<MouseWheel>", on_wheel)
         popup.bind("<Escape>", lambda _event: popup.destroy())
+        self._enable_caption_zoom(popup)
         popup.focus_set()
 
     def _fit_to_work_area(self) -> None:
@@ -548,6 +543,77 @@ class LogAnalyzerApp(tk.Tk):
         x = area.left + max(0, (work_w - width - chrome_w) // 2)
         y = area.top + max(0, (work_h - height - chrome_h) // 2)
         self.geometry(f"{int(width)}x{int(height)}+{int(x)}+{int(y)}")
+
+    def _toggle_zoom(self, window: tk.Misc | None = None) -> None:
+        target = self if window is None else window
+        target.state("normal" if target.state() == "zoomed" else "zoomed")
+
+    def _enable_caption_zoom(self, window: tk.Misc | None = None) -> None:
+        if sys.platform != "win32":
+            return
+        import ctypes
+
+        target = self if window is None else window
+        target.update_idletasks()
+        user32 = ctypes.windll.user32
+        user32.GetParent.argtypes = [ctypes.c_void_p]
+        user32.GetParent.restype = ctypes.c_void_p
+        user32.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        user32.GetWindowLongW.restype = ctypes.c_ulong
+        user32.SetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ulong]
+        user32.SetWindowLongW.restype = ctypes.c_ulong
+        user32.SetWindowPos.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_uint,
+        ]
+        user32.SetWindowPos.restype = ctypes.c_int
+        user32.SetWindowLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+        user32.SetWindowLongPtrW.restype = ctypes.c_void_p
+        user32.CallWindowProcW.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_uint,
+            ctypes.c_size_t,
+            ctypes.c_ssize_t,
+        ]
+        user32.CallWindowProcW.restype = ctypes.c_ssize_t
+
+        hwnd = user32.GetParent(target.winfo_id()) or target.winfo_id()
+        style = user32.GetWindowLongW(hwnd, -16)
+        user32.SetWindowLongW(hwnd, -16, style | 0x00010000)
+        user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x0027)
+
+        wndproc_type = ctypes.WINFUNCTYPE(
+            ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t
+        )
+
+        target._caption_zoom_pending = False
+
+        def wndproc(hwnd, msg, wparam, lparam):
+            if msg == 0x00A3 and wparam == 2:
+                target._caption_zoom_pending = True
+                return 0
+            return user32.CallWindowProcW(target._caption_proc, hwnd, msg, wparam, lparam)
+
+        target._caption_wndproc = wndproc_type(wndproc)
+        target._caption_proc = user32.SetWindowLongPtrW(hwnd, -4, target._caption_wndproc)
+        self._poll_caption_zoom(target)
+
+    def _poll_caption_zoom(self, target: tk.Misc) -> None:
+        if not target.winfo_exists():
+            return
+        if getattr(target, "_caption_zoom_pending", False):
+            target._caption_zoom_pending = False
+            try:
+                self._toggle_zoom(target)
+            except tk.TclError:
+                return
+        target.after(50, lambda: self._poll_caption_zoom(target))
 
     def open_file(self) -> None:
         try:
@@ -731,7 +797,7 @@ class LogAnalyzerApp(tk.Tk):
                 writer = csv.writer(handle)
                 writer.writerow(["프로그램", APP_TITLE])
                 writer.writerow(["조건", condition])
-                writer.writerow(["LOG 테스트", tests])
+                writer.writerow(["이벤트 항목", tests])
                 writer.writerow(["PASS", counts["PASS"]])
                 writer.writerow(["FAIL", counts["FAIL"]])
                 writer.writerow(["N/A", counts["N/A"]])
@@ -748,7 +814,7 @@ class LogAnalyzerApp(tk.Tk):
         lines = [
             APP_TITLE,
             f"조건: {condition}",
-            f"LOG 테스트: {tests}",
+            f"이벤트 항목: {tests}",
             f"PASS {counts['PASS']} · FAIL {counts['FAIL']} · N/A {counts['N/A']}",
             "",
             "결과\t파일\t경로\tFAIL 항목",
@@ -826,7 +892,7 @@ class LogAnalyzerApp(tk.Tk):
 
             threading.Thread(target=work, daemon=True).start()
             return
-        if role != "Head":
+        if role != "관리자":
             return
         upload_on = self.upload_enabled.get() and self._upload_dir_confirmed
         upload_dir = normalize_dir(self.upload_dir_var.get()) if upload_on else ""
@@ -878,6 +944,7 @@ class LogAnalyzerApp(tk.Tk):
     def _on_heartbeat_changed(self, _event: object = None) -> None:
         self._store_heartbeat_settings()
         self._sync_heartbeat_popup()
+        self._refresh_feature_states()
         if self.heartbeat_enabled.get():
             self._run_heartbeat()
 
@@ -890,7 +957,7 @@ class LogAnalyzerApp(tk.Tk):
         try:
             selected = ask_upload_folder(owner, current)
         except OSError:
-            selected = filedialog.askdirectory(title="생존 폴더 선택", initialdir=current or None)
+            selected = filedialog.askdirectory(title="생존 보고 폴더 선택", initialdir=current or None)
         if not selected:
             return
         self.heartbeat_dir_var.set(normalize_dir(selected))
@@ -933,7 +1000,7 @@ class LogAnalyzerApp(tk.Tk):
         host = str(values[1])
         alive_dir = normalize_dir(self.heartbeat_dir_var.get())
         if not alive_dir:
-            messagebox.showerror(APP_TITLE, "생존 폴더를 지정하세요.", parent=self._heartbeat_window)
+            messagebox.showerror(APP_TITLE, "생존 보고 폴더를 지정하세요.", parent=self._heartbeat_window)
             return
         upload_dir = normalize_dir(self.upload_dir_var.get())
         agreed = messagebox.askyesno(
@@ -970,6 +1037,130 @@ class LogAnalyzerApp(tk.Tk):
                 list_box.pack(fill="both", expand=True, pady=(12, 0))
                 self._fill_heartbeat_list()
 
+    def _lift_popup(self, attr: str) -> tk.Toplevel | None:
+        current = getattr(self, attr, None)
+        if current is not None and current.winfo_exists():
+            current.lift()
+            current.focus_set()
+            return current
+        return None
+
+    def show_upload_settings(self) -> None:
+        if self._lift_popup("_upload_window") is not None:
+            return
+        popup = tk.Toplevel(self)
+        self._upload_window = popup
+        popup.title("FAIL LOG결과 자동 업로드")
+        popup.transient(self)
+        popup.geometry("720x160")
+        popup.minsize(520, 140)
+        ttk.Button(popup, text="닫기", command=popup.destroy).pack(side="bottom", pady=(0, 12))
+        frame = ttk.Frame(popup, padding=12)
+        frame.pack(fill="both", expand=True)
+        ttk.Checkbutton(
+            frame,
+            text="FAIL LOG결과 자동 업로드",
+            variable=self.upload_enabled,
+            command=self._on_upload_toggled,
+        ).pack(anchor="w")
+        row = ttk.Frame(frame)
+        row.pack(fill="x", pady=(12, 0))
+        self.upload_dir_entry = ttk.Entry(row, textvariable=self.upload_dir_var)
+        self.upload_dir_entry.pack(side="left", fill="x", expand=True)
+        self.upload_dir_entry.bind("<FocusOut>", self._store_upload_dir)
+        self.upload_dir_entry.bind("<Return>", self._store_upload_dir)
+        self.upload_dir_button = ttk.Button(row, text="폴더 선택", command=self._choose_upload_dir)
+        self.upload_dir_button.pack(side="left", padx=(8, 0))
+        popup.bind("<Escape>", lambda _event: popup.destroy())
+        popup.focus_set()
+
+    def show_rule_settings(self) -> None:
+        if self._lift_popup("_rule_window") is not None:
+            return
+        popup = tk.Toplevel(self)
+        self._rule_window = popup
+        popup.title("이벤트 항목")
+        popup.transient(self)
+        popup.geometry("420x480")
+        popup.minsize(320, 280)
+        ttk.Button(popup, text="닫기", command=popup.destroy).pack(side="bottom", pady=(0, 12))
+        box = ttk.Frame(popup)
+        box.pack(fill="both", expand=True)
+        surface = ttk.Style(popup).lookup("TFrame", "background") or popup.cget("bg")
+        canvas = tk.Canvas(box, height=280, highlightthickness=0, bg=surface)
+        scroll = ttk.Scrollbar(box, orient="vertical", command=canvas.yview)
+        frame = ttk.Frame(canvas, padding=12)
+        frame_id = canvas.create_window((0, 0), window=frame, anchor="nw")
+        canvas.configure(yscrollcommand=scroll.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+
+        def fit_frame(event: tk.Event) -> None:
+            canvas.itemconfigure(frame_id, width=event.width)
+
+        def fit_scroll(_event: tk.Event) -> None:
+            canvas.configure(scrollregion=canvas.bbox("all"))
+
+        def on_wheel(event: tk.Event) -> str:
+            canvas.yview_scroll(int(-event.delta / 120), "units")
+            return "break"
+
+        canvas.bind("<Configure>", fit_frame)
+        frame.bind("<Configure>", fit_scroll)
+
+        def add_rule(rule: object) -> None:
+            ttk.Checkbutton(
+                frame,
+                text=rule.name,
+                variable=self.rule_vars[rule.name],
+                command=self._on_rule_toggled,
+            ).pack(anchor="w", pady=2)
+
+        resets = [rule for rule in FAIL_RULES if "reset" in rule.name.lower()]
+        acks = [rule for rule in FAIL_RULES if "ack" in rule.name.lower()]
+        others = [rule for rule in FAIL_RULES if rule not in resets and rule not in acks]
+        for rule in others:
+            add_rule(rule)
+        if resets:
+            ttk.Label(frame, text="RESET", font=(FONT[0], FONT[1], "bold")).pack(
+                anchor="w", pady=(10, 2)
+            )
+            for rule in resets:
+                add_rule(rule)
+        if acks or SERVER_ACKS:
+            ttk.Label(frame, text="ACK", font=(FONT[0], FONT[1], "bold")).pack(
+                anchor="w", pady=(10, 2)
+            )
+            for rule in acks:
+                add_rule(rule)
+        ttk.Checkbutton(
+            frame,
+            text="Server Ack",
+            variable=self.server_ack_enabled,
+            command=self._on_server_ack_toggled,
+        ).pack(anchor="w", pady=(6, 2))
+        self._ack_checks = []
+        for token in SERVER_ACKS:
+            check = ttk.Checkbutton(
+                frame,
+                text=SERVER_ACK_LABELS[token],
+                variable=self.ack_vars[token],
+                command=self._on_ack_toggled,
+            )
+            check.pack(anchor="w", padx=(18, 0), pady=2)
+            self._ack_checks.append(check)
+        self._sync_ack_checks()
+
+        def bind_wheel(widget: tk.Misc) -> None:
+            widget.bind("<MouseWheel>", on_wheel)
+            for child in widget.winfo_children():
+                bind_wheel(child)
+
+        bind_wheel(frame)
+        canvas.bind("<MouseWheel>", on_wheel)
+        popup.bind("<Escape>", lambda _event: popup.destroy())
+        popup.focus_set()
+
     def show_heartbeat_settings(self) -> None:
         current = getattr(self, "_heartbeat_window", None)
         if current is not None and current.winfo_exists():
@@ -999,7 +1190,7 @@ class LogAnalyzerApp(tk.Tk):
         role_box = ttk.Combobox(
             row1,
             textvariable=self.heartbeat_role,
-            values=("구성원", "Head"),
+            values=("구성원", "관리자"),
             state="readonly",
             width=8,
         )
@@ -1008,7 +1199,7 @@ class LogAnalyzerApp(tk.Tk):
 
         row2 = ttk.Frame(frame)
         row2.pack(fill="x", pady=(12, 0))
-        ttk.Label(row2, text="생존 폴더").pack(side="left")
+        ttk.Label(row2, text="생존 보고 폴더").pack(side="left")
         dir_entry = ttk.Entry(row2, textvariable=self.heartbeat_dir_var)
         dir_entry.pack(side="left", fill="x", expand=True, padx=(12, 0))
         dir_entry.bind("<FocusOut>", self._on_heartbeat_changed)
@@ -1046,8 +1237,8 @@ class LogAnalyzerApp(tk.Tk):
             selectmode="browse",
         )
         tree.heading("status", text="상태")
-        tree.heading("host", text="컴퓨터")
-        tree.heading("time", text="마지막 생존")
+        tree.heading("host", text="디바이스")
+        tree.heading("time", text="마지막 신고 시간")
         tree.heading("note", text="신고 내용")
         tree.column("status", width=70, minwidth=60, anchor="center", stretch=False)
         tree.column("host", width=140, minwidth=80, anchor="w", stretch=False)
@@ -1067,7 +1258,7 @@ class LogAnalyzerApp(tk.Tk):
 
         popup.bind("<Escape>", lambda _event: popup.destroy())
         self._sync_heartbeat_popup()
-        if self.heartbeat_enabled.get() and self.heartbeat_role.get() == "Head":
+        if self.heartbeat_enabled.get() and self.heartbeat_role.get() == "관리자":
             self._run_heartbeat()
         popup.focus_set()
 
@@ -1333,6 +1524,7 @@ class LogAnalyzerApp(tk.Tk):
         self._upload_dir_seen = normalized
         if not normalized:
             self._upload_dir_confirmed = False
+            self._refresh_feature_states()
             if self.upload_enabled.get():
                 self._note_upload_path()
             return
@@ -1355,10 +1547,12 @@ class LogAnalyzerApp(tk.Tk):
     def _accept_upload_dir(self) -> None:
         self._upload_dir_confirmed = True
         self._clear_upload_path_note()
+        self._refresh_feature_states()
         if self.upload_enabled.get():
             self._queue_fail_upload()
 
     def _on_upload_toggled(self) -> None:
+        self._refresh_feature_states()
         if self.upload_enabled.get():
             self._queue_fail_upload()
         else:
@@ -1400,6 +1594,7 @@ class LogAnalyzerApp(tk.Tk):
             range_end=end_limit,
             moment=now,
             names=enabled,
+            acks=self._enabled_ack_tokens(),
         ) -> None:
             groups = []
             for label, source, text, findings, stamps in pending:
@@ -1412,6 +1607,7 @@ class LogAnalyzerApp(tk.Tk):
                     end_limit=range_end,
                     now=moment,
                     enabled=names,
+                    server_acks=acks,
                 )
                 if rows:
                     groups.append((label, source, rows))
@@ -1428,7 +1624,7 @@ class LogAnalyzerApp(tk.Tk):
         threading.Thread(target=work, daemon=True).start()
 
     def _note_upload_path(self) -> None:
-        note = "결과자료 경로를 지정하세요."
+        note = "자동업로드 경로를 지정하세요."
         current = self.status_var.get()
         if note in current:
             return
@@ -1439,7 +1635,7 @@ class LogAnalyzerApp(tk.Tk):
         self.status_var.set(f"{current}{joiner}{note}")
 
     def _clear_upload_path_note(self) -> None:
-        note = "결과자료 경로를 지정하세요."
+        note = "자동업로드 경로를 지정하세요."
         current = self.status_var.get()
         if note not in current:
             return
@@ -1447,10 +1643,57 @@ class LogAnalyzerApp(tk.Tk):
         self.status_var.set(cleaned or "준비")
 
     def _note_upload(self, count: int) -> None:
+        self._last_upload_at = datetime.now()
+        self._refresh_feature_states()
         current = self.status_var.get()
         if "이벤트 업로드" in current:
             return
         self.status_var.set(f"{current}이벤트 업로드 {count} · ")
+
+    def _refresh_feature_states(self) -> None:
+        if not hasattr(self, "upload_state"):
+            return
+        if self.upload_enabled.get() and self._upload_dir_confirmed:
+            state = "켜짐"
+            if self._last_upload_at is not None:
+                state = f"켜짐 · {self._last_upload_at:%H:%M}"
+        elif self.upload_enabled.get():
+            state = "경로 필요"
+        else:
+            state = "꺼짐"
+        self.upload_state.set(state)
+        self.heartbeat_state.set("켜짐" if self.heartbeat_enabled.get() else "꺼짐")
+
+    def _on_period_mode(self) -> None:
+        mode = self.period_mode.get()
+        if mode == "last_24h":
+            if not self.last_24h.get():
+                self.last_24h.set(True)
+                self._on_last_24h_toggled()
+            return
+        if mode == "ignore":
+            if self.last_24h.get():
+                self.last_24h.set(False)
+                self._on_last_24h_toggled()
+            if self.end_is_today.get():
+                self.end_is_today.set(False)
+                self._on_end_today_toggled()
+            if not self.ignore_dates.get():
+                self.ignore_dates.set(True)
+                self._on_ignore_dates_toggled()
+            return
+        if self.last_24h.get():
+            self.last_24h.set(False)
+            self._on_last_24h_toggled()
+        if self.ignore_dates.get():
+            self.ignore_dates.set(False)
+            self._on_ignore_dates_toggled()
+        want_today = mode == "until_now"
+        if self.end_is_today.get() != want_today:
+            self.end_is_today.set(want_today)
+            self._on_end_today_toggled()
+        else:
+            self._sync_date_inputs()
 
     def _note_upload_error(self, message: str) -> None:
         if message == self._upload_error:
@@ -1503,6 +1746,24 @@ class LogAnalyzerApp(tk.Tk):
     def _on_rule_toggled(self) -> None:
         self._schedule_redraw()
 
+    def _on_server_ack_toggled(self) -> None:
+        self._sync_ack_checks()
+        self._on_ack_toggled()
+
+    def _sync_ack_checks(self) -> None:
+        state = "normal" if self.server_ack_enabled.get() else "disabled"
+        for check in getattr(self, "_ack_checks", ()):
+            if check.winfo_exists():
+                check.configure(state=state)
+
+    def _on_ack_toggled(self) -> None:
+        self._queue_fail_upload()
+
+    def _enabled_ack_tokens(self) -> set[str]:
+        if not self.server_ack_enabled.get():
+            return set()
+        return {token for token, var in self.ack_vars.items() if var.get()}
+
     def _on_ignore_dates_toggled(self) -> None:
         if self.ignore_dates.get() and self.last_24h.get():
             self.last_24h.set(False)
@@ -1514,6 +1775,7 @@ class LogAnalyzerApp(tk.Tk):
             period = self._read_range()
             if period is None:
                 self.ignore_dates.set(True)
+                self.period_mode.set("ignore")
                 self._sync_date_inputs()
                 return
             self.range_start, self.range_end = period
@@ -1551,6 +1813,7 @@ class LogAnalyzerApp(tk.Tk):
         period = self._read_range()
         if period is None:
             self.last_24h.set(False)
+            self.period_mode.set("range")
             self.start_var.set(self._saved_start)
             self.end_var.set(self._saved_end)
             self._manual_end = self._saved_end
@@ -1564,7 +1827,6 @@ class LogAnalyzerApp(tk.Tk):
         lock_end = self.end_is_today.get()
         self.start_entry.configure(state="normal" if use_period else "disabled")
         self.end_entry.configure(state="normal" if use_period and not lock_end else "disabled")
-        self.end_today_check.configure(state="normal" if use_period else "disabled")
 
     def _schedule_redraw(self) -> None:
         if self._redraw_job is not None:

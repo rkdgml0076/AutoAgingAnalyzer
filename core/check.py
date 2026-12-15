@@ -22,10 +22,12 @@ class FailRule:
 # 이 문구가 로그에 있으면 그 줄은 FAIL이다.
 FAIL_RULES = (
     FailRule("Attach FAIL", ("Searching time 300 secs",)),
-    FailRule("Recevied Ack FAIL", ("[INFO]DELIVERY ACK FAIL",)),
     FailRule("LWM2M Connect FAIL", ("[LWM2M]Device failed to connect oneM2M Server",)),
     FailRule("Metering FAIL", ("Metering fail",)),
     FailRule("NRST Reset", ("[RESET]NRST Reset",)),
+    FailRule("Power On Reset", ("[RESET]Power On Reset",)),
+    FailRule("Delivery Ack FAIL", ("[INFO]DELIVERY ACK FAIL",)),
+    FailRule("Unconfirmed Server Ack", ("+NNMI:5",)),
 )
 
 _STAMP = re.compile(
@@ -35,10 +37,20 @@ _STAMP = re.compile(
 # 결과자료에만 남긴다. 화면의 PASS, FAIL에는 넣지 않는다.
 ACK_WAIT = timedelta(minutes=2)
 _SEND = re.compile(r"AT\+QLWULDATA(?:EX)?(?![A-Z0-9])")
+_NNMI_CODE = re.compile(r"\+NNMI:(\d+)")
+UNCONFIRMED_ACK = "Unconfirmed Server Ack"
 ACK_GAPS = (
     ("Server Ack not Recevied", "+NNMI:4,A3011010", re.compile(r"\+NNMI:4,A3011010")),
+    ("Server Ack not Recevied", "+NNMI:4,A4011010", re.compile(r"\+NNMI:4,A4011010")),
+    ("Server Ack not Recevied", "+NNMI:4,B1011010", re.compile(r"\+NNMI:4,B1011010")),
     ("Delivert Ack not Recevied", "+QLWULDATASTATUS:4", re.compile(r"\+QLWULDATASTATUS:4(?!\d)")),
 )
+SERVER_ACKS = tuple(token for name, token, _pattern in ACK_GAPS if name == "Server Ack not Recevied")
+SERVER_ACK_LABELS = {
+    "+NNMI:4,A3011010": "프로토콜 1.5버전",
+    "+NNMI:4,A4011010": "프로토콜 1.7버전",
+    "+NNMI:4,B1011010": "프로토콜 2.0버전",
+}
 
 
 @dataclass(frozen=True)
@@ -157,10 +169,15 @@ def _clock(line: str) -> datetime | None:
     )
 
 
-def missing_ack_marks(text: str, horizon: datetime | None) -> tuple[tuple[str, str], ...]:
-    """송신 후 2분이 지난 구간에 기대 문자열이 없으면 (스탬프, 문자열)을 돌려준다.
+def missing_ack_marks(
+    text: str,
+    horizon: datetime | None,
+    server_acks: set[str] | None = None,
+) -> tuple[tuple[str, str, str], ...]:
+    """송신 후 2분이 지난 구간에 기대 문자열이 없으면 (이름, 송신 시각, 내용)을 돌려준다.
 
     AT+QLWULDATAEX 또는 AT+QLWULDATA 시각부터 2분이 지나기 전에는 보지 않는다.
+    송신마다 따로 남긴다.
     """
     if not text.strip() or horizon is None:
         return ()
@@ -174,17 +191,39 @@ def missing_ack_marks(text: str, horizon: datetime | None) -> tuple[tuple[str, s
             continue
         rows.append((current, line.rstrip("\r")))
     sends = [(index, moment) for index, (moment, line) in enumerate(rows) if _SEND.search(line)]
-    missed: list[tuple[str, str]] = []
-    for name, token, pattern in ACK_GAPS:
-        for index, send_at in sends:
-            if horizon < send_at + ACK_WAIT:
+    missed: list[tuple[str, str, str]] = []
+    allowed = SERVER_ACKS if server_acks is None else server_acks
+    for index, send_at in sends:
+        if horizon < send_at + ACK_WAIT:
+            continue
+        limit = send_at + ACK_WAIT
+        chunk = "\n".join(line for moment, line in rows[index:] if moment <= limit)
+        stamp = f"{send_at:%Y-%m-%d %H:%M:%S}"
+        unknown = _unconfirmed_ack_lines(chunk) if allowed else []
+        if unknown:
+            missed.extend(
+                (UNCONFIRMED_ACK, stamp, f"{stamp} 송신 후 2분 안에 미확인 Server ACK {line}")
+                for line in unknown
+            )
+        for name, token, pattern in ACK_GAPS:
+            if name == "Server Ack not Recevied" and (unknown or token not in allowed):
                 continue
-            limit = send_at + ACK_WAIT
-            chunk = "\n".join(line for moment, line in rows[index:] if moment <= limit)
             if pattern.search(chunk) is None:
-                missed.append((name, token))
-                break
+                label = SERVER_ACK_LABELS.get(token, token)
+                missed.append((name, stamp, f"{stamp} 송신 후 2분 안에 {label} 없음"))
     return tuple(missed)
+
+
+def _unconfirmed_ack_lines(chunk: str) -> tuple[str, ...]:
+    """+NNMI:5 이상은 수신됐지만 내용이 아직 정해지지 않은 Server ACK다."""
+    found: list[str] = []
+    seen: set[str] = set()
+    for line in chunk.splitlines():
+        codes = [int(item) for item in _NNMI_CODE.findall(line)]
+        if any(code >= 5 for code in codes) and line not in seen:
+            seen.add(line)
+            found.append(line)
+    return tuple(found)
 
 
 def fails_in_range(findings: list[Finding], start: datetime, end: datetime) -> list[Finding]:
@@ -205,6 +244,7 @@ def collect_upload_rows(
     end_limit: datetime,
     now: datetime,
     enabled: set[str],
+    server_acks: set[str] | None = None,
 ) -> list[tuple[str, str, str, str]]:
     """결과자료에 넣을 줄을 만든다. 화면 갱신과 분리해서 불러도 된다."""
     if ignore:
@@ -239,7 +279,7 @@ def collect_upload_rows(
         stamp = f"{closed:%Y-%m-%d %H:%M:%S}"
         rows.append(("N/A", "", stamp, f"2시간 이상 로그가 비어 {stamp}에 종료"))
     rows.extend(
-        (name, "", "", f"{token} 없음")
-        for name, token in missing_ack_marks(scoped, horizon)
+        (name, "", stamp, content)
+        for name, stamp, content in missing_ack_marks(scoped, horizon, server_acks)
     )
     return rows

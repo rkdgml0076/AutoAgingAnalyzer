@@ -1,4 +1,4 @@
-"""구성원 생존 파일을 남기고, Head가 무응답을 결과자료에 기록한다."""
+"""구성원 생존 파일을 남기고, 관리자가 무응답을 결과자료에 기록한다."""
 
 from __future__ import annotations
 
@@ -40,7 +40,9 @@ def load_settings(path: Path | None = None) -> dict[str, str | bool]:
     if not isinstance(data, dict):
         data = {}
     role = data.get("role", "구성원")
-    if role not in ("구성원", "Head"):
+    if role == "Head":
+        role = "관리자"
+    if role not in ("구성원", "관리자"):
         role = "구성원"
     return {
         "enabled": bool(data.get("enabled", False)),
@@ -62,7 +64,7 @@ def save_settings(
     file.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "enabled": bool(enabled),
-        "role": role if role in ("구성원", "Head") else "구성원",
+        "role": role if role in ("구성원", "관리자") else "구성원",
         "alive_dir": normalize_dir(alive_dir),
         "note": note.replace("\r\n", "\n").strip(),
     }
@@ -125,7 +127,7 @@ def list_alive(
     stale: timedelta = STALE_AFTER,
     exclude: str | None = None,
 ) -> list[tuple[str, str, datetime | None, str]]:
-    """생존 신고 목록 (컴퓨터이름, 상태, 마지막 생존 시각, 신고 내용)."""
+    """생존 신고 목록 (디바이스, 상태, 마지막 신고 시간, 신고 내용)."""
     moment = now or datetime.now()
     root = Path(directory)
     skip = _safe_name(exclude) if exclude else ""
@@ -155,7 +157,7 @@ def list_stale(
     stale: timedelta = STALE_AFTER,
     exclude: str | None = None,
 ) -> list[tuple[str, datetime | None, str]]:
-    """무응답 PC 목록 (컴퓨터이름, 마지막 생존 시각, 신고 내용)."""
+    """무응답 디바이스 목록 (디바이스, 마지막 신고 시간, 신고 내용)."""
     return [
         (host, stamp, note)
         for host, status, stamp, note in list_alive(
@@ -182,9 +184,9 @@ def missing_upload_rows(
         when = f"{stamp:%Y-%m-%d %H:%M:%S}" if stamp else ""
         detail = note.strip() or "생존 신호 없음"
         if when:
-            content = f"{detail} (마지막 생존 {when})"
+            content = f"{detail} (마지막 신고 시간 {when})"
         else:
-            content = f"{detail} (생존 시각 없음)"
+            content = f"{detail} (신고 시간 없음)"
         groups.append(
             (member_upload_label(host), member_source(host), [("무응답", "", when, content)])
         )
