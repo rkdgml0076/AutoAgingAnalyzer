@@ -40,7 +40,7 @@ from core.reader import read_text
 from ui.win_open import ask_log_files, ask_upload_folder
 
 APP_NAME = "AutoAgingAnalyzer"
-APP_VERSION = "1.52"
+APP_VERSION = "1.55"
 APP_TITLE = f"{APP_NAME} {APP_VERSION}"
 _AUTO_REFRESH_MS = 30 * 60 * 1000
 _HEARTBEAT_MS = int(ALIVE_INTERVAL.total_seconds() * 1000)
@@ -88,9 +88,9 @@ FAIL, PASS, N/A 판정과 자동업로드는 각 PC가 직접 수행합니다. �
 이름에 Reset이 있으면 RESET 아래에, Ack가 있으면 ACK 아래에 모읍니다. 항목이 창보다 많으면 아래로 스크롤합니다.
 Metering FAIL, Power On Reset, Server Ack는 실행 시 해제되어 있습니다.
 Server Ack를 체크하면 +NNMI:4 세 항목을 고를 수 있습니다. 고른 문자열이 AT+QLWULDATAEX 또는 AT+QLWULDATA 출력 후 2분 안에 없으면 Server Ack not Recevied를 그 송신마다 자동업로드에 남깁니다. 화면의 PASS, FAIL, N/A에는 넣지 않습니다.
-항목은 프로토콜 1.5버전, 프로토콜 1.7버전, 프로토콜 2.0버전으로 표시합니다. 로그에서는 +NNMI:4,A3011010, +NNMI:4,A4011010, +NNMI:4,B1011010입니다. 해제된 항목은 남기지 않습니다.
+항목은 프로토콜 1.5버전 ACK, 프로토콜 1.7버전 ACK, 프로토콜 2.0버전 ACK로 표시합니다. 로그에서는 +NNMI:4,A3011010, +NNMI:4,A4011010, +NNMI:4,B1011010입니다. 해제된 항목은 남기지 않습니다.
 +NNMI:5 이후가 그 2분 안에 있으면 미수신으로 보지 않습니다. Unconfirmed Server Ack로 그 줄을 따로 남깁니다. 콜론 뒤의 내용은 아직 정해지지 않았습니다.
-그 2분 안에 +QLWULDATASTATUS:4가 없으면 Delivert Ack not Recevied를 그 송신마다 남깁니다.
+그 2분 안에 +QLWULDATASTATUS:4가 없으면 데이터 송신 후 2분 안에 딜리버리 ACK 없음을 그 송신마다 남깁니다.
 # 파일 열기, 새로고침, 결과 저장
 파일 열기와 결과 저장은 열린 파일 옆에 있습니다. 파일 열기는 현재 목록 뒤에 파일을 추가합니다.
 새로고침은 조회 줄에 있고, 현재 열린 파일만 다시 읽습니다. 열린 파일이 있으면 30분마다 새로고침합니다.

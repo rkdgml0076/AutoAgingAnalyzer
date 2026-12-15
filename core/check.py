@@ -47,9 +47,13 @@ ACK_GAPS = (
 )
 SERVER_ACKS = tuple(token for name, token, _pattern in ACK_GAPS if name == "Server Ack not Recevied")
 SERVER_ACK_LABELS = {
-    "+NNMI:4,A3011010": "프로토콜 1.5버전",
-    "+NNMI:4,A4011010": "프로토콜 1.7버전",
-    "+NNMI:4,B1011010": "프로토콜 2.0버전",
+    "+NNMI:4,A3011010": "프로토콜 1.5버전 ACK",
+    "+NNMI:4,A4011010": "프로토콜 1.7버전 ACK",
+    "+NNMI:4,B1011010": "프로토콜 2.0버전 ACK",
+}
+ACK_LABELS = {
+    **SERVER_ACK_LABELS,
+    "+QLWULDATASTATUS:4": "딜리버리 ACK",
 }
 
 
@@ -174,7 +178,7 @@ def missing_ack_marks(
     horizon: datetime | None,
     server_acks: set[str] | None = None,
 ) -> tuple[tuple[str, str, str], ...]:
-    """송신 후 2분이 지난 구간에 기대 문자열이 없으면 (이름, 송신 시각, 내용)을 돌려준다.
+    """데이터 송신 후 2분이 지난 구간에 기대 문자열이 없으면 (이름, 송신 시각, 내용)을 돌려준다.
 
     AT+QLWULDATAEX 또는 AT+QLWULDATA 시각부터 2분이 지나기 전에는 보지 않는다.
     송신마다 따로 남긴다.
@@ -202,15 +206,15 @@ def missing_ack_marks(
         unknown = _unconfirmed_ack_lines(chunk) if allowed else []
         if unknown:
             missed.extend(
-                (UNCONFIRMED_ACK, stamp, f"{stamp} 송신 후 2분 안에 미확인 Server ACK {line}")
+                (UNCONFIRMED_ACK, stamp, f"{stamp} 데이터 송신 후 2분 안에 미확인 Server ACK {line}")
                 for line in unknown
             )
         for name, token, pattern in ACK_GAPS:
             if name == "Server Ack not Recevied" and (unknown or token not in allowed):
                 continue
             if pattern.search(chunk) is None:
-                label = SERVER_ACK_LABELS.get(token, token)
-                missed.append((name, stamp, f"{stamp} 송신 후 2분 안에 {label} 없음"))
+                label = ACK_LABELS.get(token, token)
+                missed.append((name, stamp, f"{stamp} 데이터 송신 후 2분 안에 {label} 없음"))
     return tuple(missed)
 
 
