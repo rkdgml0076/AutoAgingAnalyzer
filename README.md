@@ -1,8 +1,347 @@
+### 2026-12-15 GitHub Commit
+
+## Ver 1.52 / 자동업로드 이름
+<br>
+설정 칸 버튼은 자동업로드다. 그 버튼을 누르면 창 제목과 체크는 FAIL LOG결과 자동 업로드다. 판정은 1.51과 같다. 창 제목 버전은 1.52
+
+### ui/app.py
+```python
+APP_VERSION = "1.52"
+ttk.Button(settings, text="자동업로드", command=self.show_upload_settings)
+popup.title("FAIL LOG결과 자동 업로드")
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.52 / 자동업로드 이름**
+1. 설정 칸 버튼을 자동업로드로 둔다
+2. 설정 창 제목과 체크 문구를 FAIL LOG결과 자동 업로드로 둔다
+3. 창 제목 버전을 1.52로 올린다. exe에 반영하려면 다시 빌드한다. 이전 화면은 1.51이다
+<br>
+---
+
+## Ver 1.51 / 화면 구분
+<br>
+조회와 설정을 칸으로 나눈다. 조회 방식은 하나만 고른다. 새로고침은 조회 줄에 둔다. FAIL 자동업로드와 생존 신고 옆에 켜짐 상태를 표시한다. 이벤트 항목에는 스크롤바가 있다. 판정은 1.50과 같다. 창 제목 버전은 1.51
+
+### ui/app.py
+```python
+APP_VERSION = "1.51"
+ttk.LabelFrame(self, text="조회")
+ttk.Radiobutton(period_opts, text="기간 지정", value="range", variable=self.period_mode)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.51 / 화면 구분**
+1. 조회, 설정을 칸으로 나누고 새로고침을 조회 줄로 옮긴다
+2. 기간 지정, 현재까지, 최근 24시간, 기간 무시를 한 번에 하나만 고른다
+3. FAIL 자동업로드와 생존 신고 옆에 켜짐, 꺼짐, 경로 필요를 표시한다
+4. 이벤트 항목 창에 스크롤바를 둔다
+5. 창 제목 버전을 1.51로 올린다. exe에 반영하려면 다시 빌드한다. 이전 화면은 1.50이다
+<br>
+---
+
+## Ver 1.50 / 기본 해제 항목
+<br>
+Metering FAIL, Power On Reset, Server Ack는 실행할 때 체크가 꺼져 있다. 창 제목 버전은 1.50
+
+### ui/app.py
+```python
+APP_VERSION = "1.50"
+off_by_default = {"Metering FAIL", "Power On Reset"}
+self.server_ack_enabled = tk.BooleanVar(value=False)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.50 / 기본 해제 항목**
+1. Metering FAIL과 Power On Reset은 실행 시 해제한다
+2. Server Ack도 실행 시 해제한다. 프로토콜 세 항목은 그 체크를 켜야 고를 수 있다
+3. 창 제목 버전을 1.50으로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.49 / 이벤트 항목 분류
+<br>
+이벤트 항목이 창보다 길면 스크롤한다. 이름에 Reset이 있으면 RESET 아래, Ack가 있으면 ACK 아래에 모은다. 판정은 1.48과 같다. 창 제목 버전은 1.49
+
+### ui/app.py
+```python
+APP_VERSION = "1.49"
+resets = [rule for rule in FAIL_RULES if "reset" in rule.name.lower()]
+acks = [rule for rule in FAIL_RULES if "ack" in rule.name.lower()]
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.49 / 이벤트 항목 분류**
+1. 이벤트 항목 창에 스크롤을 넣어 프로토콜 2.0버전이 잘리지 않게 한다
+2. Reset 항목은 RESET, Ack 항목은 ACK로 묶는다
+3. 창 제목 버전을 1.49로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.48 / 이벤트 항목
+<br>
+LOG 테스트 버튼을 이벤트 항목으로 바꾼다. 판정은 1.47과 같다. 창 제목 버전은 1.48
+
+### ui/app.py
+```python
+APP_VERSION = "1.48"
+ttk.Button(settings, text="이벤트 항목", command=self.show_rule_settings)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.48 / 이벤트 항목**
+1. LOG 테스트 버튼과 설정 창 제목을 이벤트 항목으로 바꾼다
+2. 결과 저장 문구도 이벤트 항목으로 맞춘다
+3. 창 제목 버전을 1.48로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.47 / 프로토콜 버전 표시
+<br>
+Server Ack 항목은 프로토콜 1.5버전, 1.7버전, 2.0버전으로 보인다. 로그에서는 `+NNMI:4,A3011010`, `+NNMI:4,A4011010`, `+NNMI:4,B1011010`을 찾는다. 창 제목 버전은 1.47
+
+### core/check.py
+```python
+APP_VERSION = "1.47"
+"+NNMI:4,A3011010": "프로토콜 1.5버전",
+"+NNMI:4,A4011010": "프로토콜 1.7버전",
+"+NNMI:4,B1011010": "프로토콜 2.0버전",
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.47 / 프로토콜 버전 표시**
+1. 체크박스와 결과자료 문구를 프로토콜 버전으로 보여 준다
+2. 로그 검색은 `+NNMI:4` 문자열 그대로 한다
+3. 창 제목 버전을 1.47로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.46 / Server Ack 체크
+<br>
+LOG 테스트 항목은 체크박스다. Server Ack를 체크하면 `+NNMI:4` 세 항목을 고른다. 판정은 1.45와 같다. 창 제목 버전은 1.46
+
+### ui/app.py
+```python
+APP_VERSION = "1.46"
+ttk.Checkbutton(frame, text="Server Ack", variable=self.server_ack_enabled)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.46 / Server Ack 체크**
+1. LOG 테스트 선택 항목을 체크박스로 되돌린다
+2. Server Ack를 체크했을 때만 세 문자열을 고른다
+3. 창 제목 버전을 1.46으로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.45 / 버튼 위치
+<br>
+파일 열기와 결과 저장은 열린 파일 옆에 둔다. FAIL 자동업로드는 최근 24시간 옆에 둔다. Server ACK는 LOG 테스트 창의 메뉴에서 고른다. 판정은 1.44와 같다. 창 제목 버전은 1.45
+
+### ui/app.py
+```python
+APP_VERSION = "1.45"
+ttk.Button(period_opts, text="FAIL 자동업로드", command=self.show_upload_settings)
+bar.add_cascade(label="Server ACK", menu=acks)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.45 / 버튼 위치**
+1. 파일 열기와 결과 저장을 열린 파일 옆으로 옮긴다
+2. 결과자료 버튼을 FAIL 자동업로드로 바꾸고 최근 24시간 옆에 둔다
+3. Server ACK 체크를 LOG 테스트 창의 메뉴로 옮긴다
+4. 창 제목 버전을 1.45로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.44 / 미확인 Server ACK
+<br>
+`+NNMI:5` 이상은 미수신으로 남기지 않는다. `Unconfirmed Server Ack`로 그 줄을 따로 남긴다. 화면 판정은 1.43과 같다. 창 제목 버전은 1.44
+
+### core/check.py
+```python
+APP_VERSION = "1.44"
+UNCONFIRMED_ACK = "Unconfirmed Server Ack"
+if any(code >= 5 for code in codes):
+    ...
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.44 / 미확인 Server ACK**
+1. 송신 후 2분 안에 `+NNMI:5` 이상이 있으면 `Server Ack not Recevied`로 남기지 않는다
+2. 그 줄은 `Unconfirmed Server Ack`로 따로 남긴다
+3. 창 제목 버전을 1.44로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.43 / Server ACK 체크
+<br>
+Server ACK 설정에서 `+NNMI:4,A3011010`, `+NNMI:4,A4011010`, `+NNMI:4,B1011010`을 각각 켜고 끈다. 해제된 항목은 결과자료에 남기지 않는다. 화면 판정은 1.42와 같다. 창 제목 버전은 1.43
+
+### ui/app.py
+```python
+APP_VERSION = "1.43"
+ttk.Button(settings, text="Server ACK", command=self.show_ack_settings)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.43 / Server ACK 체크**
+1. Server ACK 버튼으로 세 문자열의 체크를 연다
+2. 체크된 문자열만 2분 미수신 시 결과자료에 남긴다
+3. 창 제목 버전을 1.43으로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.42 / 사용 안내 두 번 클릭 종료 수정
+<br>
+사용 안내 창 제목 표시줄을 두 번 눌러도 종료되지 않는다. 작업 영역 크기로 커졌다가 다시 이전 크기로 돌아온다. 판정은 1.41과 같다. 창 제목 버전은 1.42
+
+### ui/app.py
+```python
+APP_VERSION = "1.42"
+target._caption_zoom_pending = True
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.42 / 사용 안내 두 번 클릭 종료 수정**
+1. 제목 표시줄 두 번 클릭 처리를 창 메시지 밖에서 실행해 강제 종료를 막는다
+2. 창 제목 버전을 1.42로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.41 / 사용 안내도 두 번 클릭
+<br>
+사용 안내 창의 제목 표시줄을 두 번 누르면 작업 영역 크기로 커지고, 다시 두 번 누르면 이전 크기로 돌아온다. 판정은 1.40과 같다. 창 제목 버전은 1.41
+
+### ui/app.py
+```python
+APP_VERSION = "1.41"
+self._enable_caption_zoom(popup)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.41 / 사용 안내도 두 번 클릭**
+1. 사용 안내 창 제목 표시줄을 두 번 누르면 최대화와 이전 크기를 오간다
+2. 창 제목 버전을 1.41로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.40 / 제목 표시줄 두 번 클릭
+<br>
+제목 표시줄을 두 번 누르면 작업 영역 크기로 커지고, 다시 두 번 누르면 이전 크기로 돌아온다. 판정은 1.39와 같다. 창 제목 버전은 1.40
+
+### ui/app.py
+```python
+APP_VERSION = "1.40"
+if msg == 0x00A3 and wparam == 2:
+    self.after(0, self._toggle_zoom)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.40 / 제목 표시줄 두 번 클릭**
+1. 창 제목 표시줄을 두 번 누르면 최대화와 이전 크기를 오간다
+2. 창 제목 버전을 1.40으로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.39 / 설정은 팝업
+<br>
+조회 기간은 시작·종료와 체크를 두 줄로 나눈다. 결과자료, LOG 테스트, 생존 신고는 버튼으로 설정 창을 연다. 판정은 1.38과 같다. 창 제목 버전은 1.39
+
+### ui/app.py
+```python
+APP_VERSION = "1.39"
+ttk.Button(settings, text="결과자료", command=self.show_upload_settings)
+ttk.Button(settings, text="LOG 테스트", command=self.show_rule_settings)
+ttk.Button(settings, text="생존 신고", command=self.show_heartbeat_settings)
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.39 / 설정은 팝업**
+1. 조회 기간 첫 줄은 시작·종료, 다음 줄은 기간 무시·현재까지·최근 24시간이다
+2. 결과자료 체크와 경로, LOG 테스트 체크는 각 설정 창에서 고른다
+3. 가이드 순서를 화면 순서에 맞춘다
+4. 창 제목 버전을 1.39로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
+## Ver 1.38 / Server Ack는 송신마다
+<br>
+송신 후 2분이 지나도 `+NNMI:4,A3011010` 또는 `+NNMI:4,B1011010`이 없으면 그 송신마다 결과자료에 남긴다. 창 제목 버전은 1.38
+
+### core/check.py
+```python
+APP_VERSION = "1.38"
+("Server Ack not Recevied", "+NNMI:4,A3011010", re.compile(r"\+NNMI:4,A3011010"))
+("Server Ack not Recevied", "+NNMI:4,B1011010", re.compile(r"\+NNMI:4,B1011010"))
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.38 / Server Ack는 송신마다**
+1. `+NNMI:4,A3011010`이 2분 안에 없으면 그 송신마다 `Server Ack not Recevied`를 결과자료에 남긴다
+2. `+NNMI:4,B1011010`도 같은 조건으로 송신마다 남긴다
+3. 같은 송신 시각은 다시 기록하지 않는다
+4. 창 제목 버전을 1.38로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
+
 ### 2026-12-14 GitHub Commit
+
+## Ver 1.37 / 생존 신고 표기
+<br>
+역할을 관리자로 두고, 목록의 컴퓨터·마지막 생존을 디바이스·마지막 신고 시간으로 바꾼다. 창 제목 버전은 1.37
+
+### ui/app.py
+```python
+APP_VERSION = "1.37"
+values=("구성원", "관리자")
+tree.heading("host", text="디바이스")
+tree.heading("time", text="마지막 신고 시간")
+```
+
+<br>
+
+### 진행 내용
+**Ver 1.37 / 생존 신고 표기**
+1. 역할 Head를 관리자로 바꾼다
+2. 목록의 컴퓨터를 디바이스로, 마지막 생존을 마지막 신고 시간으로 바꾼다
+3. 창 제목 버전을 1.37로 올린다. exe에 반영하려면 다시 빌드한다
+<br>
+---
 
 ## Ver 1.36 / 구성원 신고 선택 삭제
 <br>
-Head에서 구성원 신고를 선택 삭제하면 생존 파일과 무응답 FAIL_LOG를 함께 지운다. 창 제목 버전은 1.36
+관리자에서 구성원 신고를 선택 삭제하면 생존 파일과 무응답 FAIL_LOG를 함께 지운다. 창 제목 버전은 1.36
 
 ### core/heartbeat.py, ui/app.py
 ```python
@@ -14,11 +353,11 @@ delete_member_report(host, alive_dir=alive_dir, upload_dir=upload_dir or None)
 
 ### 진행 내용
 **Ver 1.36 / 구성원 신고 선택 삭제**
-1. Head 구성원 신고 목록에 선택 삭제를 둔다
-2. 생존 txt와 FAIL_LOG_(컴퓨터_무응답).txt를 함께 삭제한다
+1. 관리자 구성원 신고 목록에 선택 삭제를 둔다
+2. 생존 txt와 FAIL_LOG_(디바이스_무응답).txt를 함께 삭제한다
 3. 창 제목 버전을 1.36으로 올린다. exe에 반영하려면 다시 빌드한다
 4. 화면
- --Image 참고 (Head)-- <br>
+ --Image 참고 (관리자)-- <br>
 <img width="633" height="449" alt="생존신고헤더" src="https://github.com/user-attachments/assets/cd1df9dd-267d-4b58-aed4-b86501cf2326" />
 <br>
  --Image 참고 (구성원)-- <br>
@@ -26,9 +365,9 @@ delete_member_report(host, alive_dir=alive_dir, upload_dir=upload_dir or None)
 <br>
 ---
 
-## Ver 1.35 / 생존 신고 Head 목록
+## Ver 1.35 / 생존 신고 관리자 목록
 <br>
-구성원만 신고 내용을 작성한다. Head는 설정 창에서 구성원 생존/무응답과 신고 내용을 본다. 창 제목 버전은 1.35
+구성원만 신고 내용을 작성한다. 관리자는 설정 창에서 구성원 생존/무응답과 신고 내용을 본다. 창 제목 버전은 1.35
 
 ### ui/app.py
 ```python
@@ -39,9 +378,9 @@ ttk.Label(header, text="구성원 신고")
 <br>
 
 ### 진행 내용
-**Ver 1.35 / 생존 신고 Head 목록**
+**Ver 1.35 / 생존 신고 관리자 목록**
 1. 신고 내용 입력은 구성원일 때만 보인다
-2. Head는 설정 창에서 구성원별 상태와 신고 내용을 확인한다
+2. 관리자는 설정 창에서 구성원별 상태와 신고 내용을 확인한다
 3. 설정 창의 안내 글은 제거하고 `?` 사용 안내에만 둔다
 4. 창 제목 버전을 1.35로 올린다. exe에 반영하려면 다시 빌드한다
 <br>
@@ -110,7 +449,7 @@ ttk.Button(upload, text="생존 신고", command=self.show_heartbeat_settings)
 
 ## Ver 1.31 / 생존 신고
 <br>
-구성원은 생존 폴더에 주기적으로 신고하고, Head는 5분 무응답을 결과자료에 남긴다. 창 제목 버전은 1.31
+구성원은 생존 보고 폴더에 주기적으로 신고하고, 관리자는 5분 무응답을 결과자료에 남긴다. 창 제목 버전은 1.31
 
 ### core/heartbeat.py, ui/app.py
 ```python
@@ -123,10 +462,10 @@ stale = list_stale(folder, exclude=computer_name())
 
 ### 진행 내용
 **Ver 1.31 / 생존 신고**
-1. 생존 신고 체크, 구성원/Head 역할, 생존 폴더, 신고 내용 입력칸을 둔다
+1. 생존 신고 체크, 구성원/관리자 역할, 생존 보고 폴더, 신고 내용 입력칸을 둔다
 2. 구성원은 1분마다 생존 파일을 갱신한다
-3. Head는 5분 이상 갱신이 없으면 결과자료에 무응답을 기록한다
-4. FAIL 업로드는 각 PC가 직접 하며 Head를 거치지 않는다
+3. 관리자는 5분 이상 갱신이 없으면 결과자료에 무응답을 기록한다
+4. FAIL 업로드는 각 PC가 직접 하며 관리자를 거치지 않는다
 5. 창 제목 버전을 1.31로 올린다. exe에 반영하려면 다시 빌드한다
 <br>
 ---
