@@ -18,6 +18,8 @@ popup.title("FAIL LOG결과 자동 업로드")
 1. 설정 칸 버튼을 자동업로드로 둔다
 2. 설정 창 제목과 체크 문구를 FAIL LOG결과 자동 업로드로 둔다
 3. 창 제목 버전을 1.52로 올린다. exe에 반영하려면 다시 빌드한다. 이전 화면은 1.51이다
+ --Image 참고 (1.15 기준 Main)-- <br>
+<img width="1094" height="778" alt="1 52main" src="https://github.com/user-attachments/assets/c453e942-777b-43b1-b6ef-66af32e2e162" />
 <br>
 ---
 
@@ -62,6 +64,8 @@ self.server_ack_enabled = tk.BooleanVar(value=False)
 1. Metering FAIL과 Power On Reset은 실행 시 해제한다
 2. Server Ack도 실행 시 해제한다. 프로토콜 세 항목은 그 체크를 켜야 고를 수 있다
 3. 창 제목 버전을 1.50으로 올린다. exe에 반영하려면 다시 빌드한다
+ --Image 참고 (1.50 기준 이벤트 팝업)-- <br>
+<img width="414" height="513" alt="1 52event" src="https://github.com/user-attachments/assets/5bf594b0-9d1e-469a-922b-92b4e2d2d9e9" />
 <br>
 ---
 
